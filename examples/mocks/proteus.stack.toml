@@ -1,0 +1,46 @@
+# The basic stack plus a mocked third-party API (preview): the api also creates
+# a greeting in the Greeter API, served by the Proteus engine from its spec.
+# Needs the engine image built locally as proteus-engine:local.
+# Run it from the repo root: proteus up --stack examples/mocks/proteus.stack.toml
+
+[stack]
+name = "mocks"
+
+[profiles]
+default = "all"
+all = ["api", "client"]
+api = ["api"]
+
+[services.api]
+path = "../basic"
+run = "go run ./api"
+port = 18081
+needs = ["postgres", "greeter"]
+ready = "http://127.0.0.1:{{port}}/healthz"
+env.PORT = "{{port}}"
+env.DATABASE_URL = "{{postgres.url}}"
+env.GREETER_URL = "{{greeter.url}}"
+
+[services.client]
+path = "../basic"
+run = "go run ./client"
+port = 18082
+needs = ["api"]
+ready = "http://127.0.0.1:{{port}}/healthz"
+env.PORT = "{{port}}"
+env.API_URL = "{{api.url}}"
+
+[infra.postgres]
+image = "postgres:17"
+port = 15432
+container_port = 5432
+env = { POSTGRES_USER = "demo", POSTGRES_PASSWORD = "demo", POSTGRES_DB = "demo" }
+healthcheck = "pg_isready -U demo"
+url = "postgres://demo:demo@127.0.0.1:{{port}}/demo"
+
+[proteus]
+image = "proteus-engine:local"
+port = 18080
+
+[mocks.greeter]
+spec = "specs/greeter.yaml"

@@ -1,0 +1,54 @@
+# The agent guide's acme example, with a GitHub mock.
+
+[stack]
+name = "acme"
+
+[profiles]
+full = ["backend", "worker", "web"]
+api = ["backend", "worker"]
+default = "full"
+
+[secrets]
+django_secret_key = { generate = "hex32" }
+
+[services.backend]
+path = "../acme/backend"
+run = "poetry run python manage.py runserver 127.0.0.1:{{port}}"
+port = 8000
+ready = "http://127.0.0.1:{{port}}/api/healthz"
+needs = ["postgres"]
+env.DJANGO_SETTINGS_MODULE = "acme.settings.dev"
+env.DJANGO_SECRET_KEY = "{{secrets.django_secret_key}}"
+env.DATABASE_URL = "{{postgres.url}}"
+env.WEB_ORIGIN = "http://localhost:{{web.port}}"
+env.DEV_AUTH_ENABLED = "1"
+
+[services.worker]
+path = "../acme/backend"
+run = "poetry run python manage.py run_worker"
+needs = ["postgres", "backend"]   # backend first, so migrations have a home
+env.DATABASE_URL = "{{postgres.url}}"
+env.DJANGO_SETTINGS_MODULE = "acme.settings.dev"
+env.DJANGO_SECRET_KEY = "{{secrets.django_secret_key}}"
+
+[services.web]
+path = "../acme/web"
+run = "npm run dev -- --port {{port}}"
+port = 3000
+needs = ["backend"]
+env.ACME_API_URL = "{{backend.url}}"
+
+[infra.postgres]
+image = "postgres:17"
+port = 5433                       # acme's docs use 5433, beside another stack's 5432
+container_port = 5432
+env = { POSTGRES_USER = "acme", POSTGRES_PASSWORD = "acme", POSTGRES_DB = "acme" }
+volumes = ["pgdata:/var/lib/postgresql/data"]
+healthcheck = "pg_isready -U acme"
+url = "postgres://acme:acme@127.0.0.1:{{port}}/acme"
+
+[proteus]
+image = "proteus-engine:local"
+
+[mocks.github]
+spec = "../specs/github.yaml"

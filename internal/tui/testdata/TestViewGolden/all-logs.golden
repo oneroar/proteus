@@ -1,0 +1,30 @@
+┌ acme ─ services ─────────────────┐┌ logs: all ───────────────────────────────────────────────────────────────────────┐
+│› ● backend   ready     8000  4242││backend  | listening on :8000                                                     │
+│  ◌ web       starting  8080      ││postgres | database system is ready to accept connections                         │
+│  ● postgres  healthy   5432      ││backend  | GET /api/v1/orgs 200                                                   │
+│  ● proteus   healthy   8090      ││web      | compiled successfully                                                  │
+│                                  ││backend  | GET / 200                                                              │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+└──────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────┘
+ backend references web; restart it to pick up web's URL                                                                
+ ↑/↓ select · enter logs · a all logs · s start · x stop · r restart · pgup/pgdn scroll · G follow · q quit             

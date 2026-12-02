@@ -1,0 +1,36 @@
+# A tiny end-to-end stack: client -> api -> Postgres.
+# Run it from the repo root: proteus up --stack examples/basic/proteus.stack.toml
+
+[stack]
+name = "basic"
+
+[profiles]
+default = "all"
+all = ["api", "client"]
+api = ["api"]
+
+[services.api]
+path = "."
+run = "go run ./api"
+port = 18081
+needs = ["postgres"]
+ready = "http://127.0.0.1:{{port}}/healthz"
+env.PORT = "{{port}}"
+env.DATABASE_URL = "{{postgres.url}}"
+
+[services.client]
+path = "."
+run = "go run ./client"
+port = 18082
+needs = ["api"]
+ready = "http://127.0.0.1:{{port}}/healthz"
+env.PORT = "{{port}}"
+env.API_URL = "{{api.url}}"
+
+[infra.postgres]
+image = "postgres:17"
+port = 15432
+container_port = 5432
+env = { POSTGRES_USER = "demo", POSTGRES_PASSWORD = "demo", POSTGRES_DB = "demo" }
+healthcheck = "pg_isready -U demo"
+url = "postgres://demo:demo@127.0.0.1:{{port}}/demo"

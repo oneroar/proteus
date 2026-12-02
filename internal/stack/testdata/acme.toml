@@ -1,0 +1,52 @@
+[stack]
+name = "acme"                  # Compose project name and state-dir key
+
+[profiles]
+full = ["backend", "worker", "web"]
+web-only = ["web"]             # infra and mocks follow from `needs`
+default = "full"
+
+[secrets]
+jwt_signing_key = { generate = "hex32" }   # generated once, stored in state dir
+
+[services.backend]
+path = "../acme/backend"       # working directory
+run = "poetry run python manage.py runserver 127.0.0.1:{{port}}"
+port = 8000
+needs = ["postgres", "resend"]
+ready = "http://127.0.0.1:{{port}}/health/"   # optional; default: TCP on port
+env.DJANGO_SETTINGS_MODULE = "acme.settings.dev"
+env.DATABASE_URL = "{{postgres.url}}"
+env.RESEND_BASE_URL = "{{resend.url}}"
+env.JWT_SIGNING_KEY = "{{secrets.jwt_signing_key}}"
+
+[services.worker]
+path = "../acme/backend"
+run = "poetry run python manage.py procrastinate worker"
+needs = ["postgres", "backend"]          # no port: no readiness check, no url
+env.DATABASE_URL = "{{postgres.url}}"
+
+[services.web]
+path = "../acme/web"
+run = "npm run dev -- --port {{port}}"
+port = 3000
+needs = ["backend"]
+env.NEXT_PUBLIC_API_URL = "{{backend.url}}"
+
+[infra.postgres]
+image = "postgres:17"
+port = 5432                    # host port; container port from `container_port`, default same
+env = { POSTGRES_USER = "acme", POSTGRES_PASSWORD = "acme", POSTGRES_DB = "acme" }
+volumes = ["pgdata:/var/lib/postgresql/data"]
+healthcheck = "pg_isready -U acme"
+url = "postgres://acme:acme@127.0.0.1:{{port}}/acme"
+
+[proteus]
+image = "ghcr.io/oneroar/proteus-engine:0.2"    # engine image; `proteus-engine:local` while unpublished
+port = 8080
+
+[mocks.resend]
+backend = "local"              # "hosted" reserved; rejected in v1 with a clear message
+spec = "../specs/resend.yaml"
+overlay = "../catalog/resend/overlay.yaml"   # optional
+seed = "../catalog/resend/seed.json"         # optional

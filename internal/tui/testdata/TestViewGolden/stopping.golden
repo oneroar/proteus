@@ -1,0 +1,30 @@
+┌ acme ─ services ─────────────────┐┌ logs: all ───────────────────────────────────────────────────────────────────────┐
+│› ○ backend   stopped   8000      ││backend  | listening on :8000                                                     │
+│  ○ web       absent    8080      ││postgres | database system is ready to accept connections                         │
+│  ◌ postgres  stopping  5432      ││backend  | GET /api/v1/orgs 200                                                   │
+│  ● proteus   healthy   8090      ││web      | compiled successfully                                                  │
+│                                  ││backend  | GET / 200                                                              │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+│                                  ││                                                                                  │
+└──────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────┘
+                                                                                                                        
+ stopping… · ctrl+c again to force                                                                                      

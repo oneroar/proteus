@@ -1,0 +1,45 @@
+[stack]
+name = "everything"
+
+[profiles]
+web = ["api", "site"]
+default = "web"
+
+[secrets]
+jwt_key = { generate = "hex32" }
+
+[services.api]
+path = "./api"
+run = "serve --port {{port}}"
+port = 8000
+needs = ["db", "payments"]
+ready = "http://127.0.0.1:{{port}}/health"
+ready_timeout = "1m30s"
+env.DATABASE_URL = "{{db.url}}"
+env.JWT_KEY = "{{secrets.jwt_key}}"
+
+[services.site]
+path = "./site"
+run = "npm run dev"
+needs = ["api"]
+
+[infra.db]
+image = "postgres:17"
+port = 5432
+container_port = 5432
+env = { POSTGRES_USER = "app", POSTGRES_PASSWORD = "app" }
+volumes = ["pgdata:/var/lib/postgresql/data"]
+healthcheck = "pg_isready -U app"
+url = "postgres://app:app@127.0.0.1:{{port}}/app"
+
+[proteus]
+image = "ghcr.io/oneroar/proteus-engine:0.2"
+port = 8080
+
+[mocks.payments]
+backend = "local"
+spec = "./specs/payments.yaml"
+overlay = "./overlay.yaml"
+seed = "./seed.json"
+seed_random = 1
+strict = true

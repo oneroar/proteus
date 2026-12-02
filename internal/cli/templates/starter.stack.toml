@@ -1,0 +1,49 @@
+#:schema https://raw.githubusercontent.com/oneroar/proteus/main/schema/proteus.stack.schema.json
+# A proteus stack: host services, Docker infra and mocked third-party APIs.
+# Paths are relative to this file; `~` expands to your home directory.
+# `{{ ... }}` references are filled in when the stack starts.
+
+[stack]
+# Compose project name and state-directory key; lowercase letters, digits, `-` and `_`.
+name = "__NAME__"
+
+[profiles]
+# Named groups of services for `proteus up <profile>`. Infra and mocks follow from `needs`.
+dev = ["app"]
+default = "dev"
+
+[secrets]
+# Generated once on first use and kept in .proteus/<name>/; reference as {{secrets.session_key}}.
+session_key = { generate = "hex32" }
+
+[services.app]
+path = "../app"                          # working directory of the process
+run = "npm run dev -- --port {{port}}"   # shell command; `$VAR` is left to the shell
+port = 3000                              # optional; also the default readiness check
+needs = ["postgres"]                     # infra, mocks and services that must be ready first
+# ready = "http://127.0.0.1:{{port}}/health"   # optional; default: TCP connect on `port`
+env.DATABASE_URL = "{{postgres.url}}"
+env.SESSION_KEY = "{{secrets.session_key}}"
+
+[infra.postgres]
+image = "postgres:17"
+port = 5432                              # host port; `container_port` defaults to the same
+env = { POSTGRES_USER = "app", POSTGRES_PASSWORD = "app", POSTGRES_DB = "app" }
+volumes = ["pgdata:/var/lib/postgresql/data"]
+healthcheck = "pg_isready -U app"
+url = "postgres://app:app@127.0.0.1:{{port}}/app"
+
+# The Proteus engine container that serves every mock under /<mock name>.
+# Required with mocks: the engine image is not published yet, so build it from
+# oneroar/proteus-engine (make docker-build).
+# [proteus]
+# image = "proteus-engine:local"
+# port = 8080
+
+# Preview: a stateful mock of a third-party API, built from its OpenAPI spec.
+# Reference it from a service as {{resend.url}} and list it in `needs`.
+# [mocks.resend]
+# spec = "../specs/resend.yaml"
+# overlay = "../catalog/resend/overlay.yaml"   # optional
+# seed = "../catalog/resend/seed.json"         # optional
+# handlers = "../catalog/resend/handlers.py"   # optional: Python handlers the overlay names

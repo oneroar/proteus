@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: acme
+      POSTGRES_PASSWORD: acme
+      POSTGRES_USER: acme
+    ports:
+      - 127.0.0.1:5432:5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U acme]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7
+    ports:
+      - 127.0.0.1:6380:6379
+  proteus:
+    image: ghcr.io/oneroar/proteus-engine:0.2
+    ports:
+      - 127.0.0.1:8080:8080
+    volumes:
+      - /stacks/acme/.proteus/acme/proteus/proteus.toml:/config/proteus.toml:ro
+      - /stacks/acme/mocks/resend/openapi.json:/config/mocks/resend/spec-openapi.json:ro
+      - /stacks/acme/mocks/resend/overlay.yaml:/config/mocks/resend/overlay-overlay.yaml:ro
+      - /stacks/acme/mocks/resend/seed.json:/config/mocks/resend/seed-seed.json:ro
+      - /stacks/acme/mocks/resend/handlers.py:/config/mocks/resend/handlers.py:ro
+      - /opt/specs/stripe.json:/config/mocks/stripe/spec-stripe.json:ro
+volumes:
+  pgdata: {}

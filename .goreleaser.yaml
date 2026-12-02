@@ -1,0 +1,46 @@
+version: 2
+
+project_name: proteus
+
+builds:
+  - id: proteus
+    main: ./cmd/proteus
+    binary: proteus
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X github.com/oneroar/proteus/internal/cli.Version={{.Version}}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "proteus_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  filters:
+    exclude:
+      - "^Merge "
+
+release:
+  prerelease: auto
+
+homebrew_casks:
+  - name: proteus
+    binaries: [proteus]
+    repository:
+      owner: oneroar
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/oneroar/proteus
+    description: Run a local dev stack of host services and Docker infra, with optional API mocks
+    # The binary is not signed or notarised yet, so clear the quarantine flag
+    # that would otherwise make Gatekeeper block it.
+    hooks:
+      post:
+        install_steps: |
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/proteus"]

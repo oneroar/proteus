@@ -1,0 +1,79 @@
+openapi: 3.0.3
+info:
+  title: Greeter
+  version: "1.0.0"
+paths:
+  /greetings:
+    get:
+      operationId: ListGreetings
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer}
+        - name: starting_after
+          in: query
+          required: false
+          schema: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GreetingList'
+    post:
+      operationId: CreateGreeting
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Greeting'
+  /greetings/{greeting}:
+    get:
+      operationId: GetGreeting
+      parameters:
+        - name: greeting
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Greeting'
+components:
+  schemas:
+    Greeting:
+      type: object
+      required: [id, object, name]
+      properties:
+        id: {type: string}
+        object: {type: string, enum: [greeting]}
+        name: {type: string}
+        message: {type: string}
+    GreetingList:
+      type: object
+      required: [object, data, has_more, url]
+      properties:
+        object: {type: string, enum: [list]}
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Greeting'
+        has_more: {type: boolean}
+        url: {type: string}

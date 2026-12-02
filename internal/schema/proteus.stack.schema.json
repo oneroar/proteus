@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oneroar/proteus/main/schema/proteus.stack.schema.json",
+  "title": "proteus.stack.toml",
+  "description": "A proteus stack: host services, Docker infra and mocked third-party APIs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "stack"
+  ],
+  "properties": {
+    "stack": {
+      "type": "object",
+      "description": "Stack identity.",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "State-dir key and Docker Compose project suffix (containers run in project \"proteus-<name>\"); lowercase letters, digits, - and _.",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "profiles": {
+      "type": "object",
+      "description": "Named groups of services for `proteus up <profile>`; infra and mocks follow from `needs`.",
+      "properties": {
+        "default": {
+          "type": "string",
+          "description": "The profile `proteus up` starts when none is named."
+        }
+      },
+      "additionalProperties": {
+        "type": "array",
+        "description": "Services in this profile.",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "description": "Secrets generated once and kept in the state dir; reference as {{secrets.<name>}}.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "One generated secret.",
+        "additionalProperties": false,
+        "properties": {
+          "generate": {
+            "type": "string",
+            "enum": [
+              "hex32"
+            ],
+            "description": "How the secret is produced; only hex32 (32 random bytes, hex-encoded) exists."
+          }
+        }
+      }
+    },
+    "services": {
+      "type": "object",
+      "description": "Host processes, each started from a working directory.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A host service.",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Working directory, relative to the stack file; ~ expands."
+          },
+          "run": {
+            "type": "string",
+            "description": "Shell command, run via `sh -c`; {{ref}} templates are expanded, $VAR is left to the shell."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Port the service listens on; also the default readiness check."
+          },
+          "needs": {
+            "type": "array",
+            "description": "Infra, mocks and services that must be ready first.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ready": {
+            "type": "string",
+            "description": "HTTP URL polled for readiness; default is a TCP connect on `port`."
+          },
+          "ready_timeout": {
+            "type": "string",
+            "description": "How long to wait for readiness, in Go duration syntax such as \"90s\" or \"1m30s\"; default 60s."
+          },
+          "env": {
+            "type": "object",
+            "description": "Environment variables for the process; values may use {{ref}} templates.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "path",
+          "run"
+        ]
+      }
+    },
+    "infra": {
+      "type": "object",
+      "description": "Containerised dependencies such as databases.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A Docker infra dependency.",
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "type": "string",
+            "description": "Docker image."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Host port; without it there is no port mapping."
+          },
+          "container_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Port inside the container; defaults to `port`."
+          },
+          "env": {
+            "type": "object",
+            "description": "Container environment variables.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "volumes": {
+            "type": "array",
+            "description": "Volume mounts, e.g. \"pgdata:/var/lib/postgresql/data\".",
+            "items": {
+              "type": "string"
+            }
+          },
+          "healthcheck": {
+            "type": "string",
+            "description": "Command run inside the container to decide it is healthy."
+          },
+          "url": {
+            "type": "string",
+            "description": "URL other components reference as {{<name>.url}}; may use {{port}}."
+          }
+        },
+        "required": [
+          "image"
+        ]
+      }
+    },
+    "proteus": {
+      "type": "object",
+      "description": "The Proteus mock engine container that serves every mock under /<mock name>.",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "description": "Proteus engine image. Required when the stack declares mocks (preview) until the engine is published; build it locally as proteus-engine:local."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Host port of the engine; default 8080."
+        }
+      }
+    },
+    "mocks": {
+      "type": "object",
+      "description": "Stateful mocks of third-party APIs, built from their OpenAPI specs.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A mocked third-party API.",
+        "additionalProperties": false,
+        "properties": {
+          "backend": {
+            "type": "string",
+            "enum": [
+              "local",
+              "hosted"
+            ],
+            "description": "Where the mock runs; default \"local\". \"hosted\" is reserved and not yet supported."
+          },
+          "spec": {
+            "type": "string",
+            "description": "OpenAPI spec file, relative to the stack file."
+          },
+          "overlay": {
+            "type": "string",
+            "description": "Optional overlay file customising the mock."
+          },
+          "handlers": {
+            "type": "string",
+            "pattern": "\\.py$",
+            "description": "Optional Python file holding the handlers the overlay names; needs an overlay."
+          },
+          "seed": {
+            "type": "string",
+            "description": "Optional seed data file."
+          },
+          "seed_random": {
+            "type": "integer",
+            "description": "Optional random seed, passed to the engine."
+          },
+          "strict": {
+            "type": "boolean",
+            "description": "Optional strict mode, passed to the engine."
+          }
+        },
+        "required": [
+          "spec"
+        ]
+      }
+    }
+  }
+}

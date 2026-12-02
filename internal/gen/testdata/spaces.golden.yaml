@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:16
+    ports:
+      - 127.0.0.1:5432:5432
+    volumes:
+      - /stacks/my stack/my data:/data
+      - named:/var/lib/db
+      - /abs/dir:/abs:ro
+  proteus:
+    image: ghcr.io/oneroar/proteus-engine:0.2
+    ports:
+      - 127.0.0.1:8080:8080
+    volumes:
+      - /stacks/my stack/.proteus/spaces/proteus/proteus.toml:/config/proteus.toml:ro
+      - /stacks/my stack/my specs/x.json:/config/mocks/resend/spec-x.json:ro
+      - /stacks/my stack/my specs/x.json:/config/mocks/resend/seed-x.json:ro
+volumes:
+  named: {}

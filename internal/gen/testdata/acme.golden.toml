@@ -1,0 +1,14 @@
+[server]
+  port = 8080
+
+[providers]
+  [providers.resend]
+    spec = "/config/mocks/resend/spec-openapi.json"
+    overlay = "/config/mocks/resend/overlay-overlay.yaml"
+    seed = "/config/mocks/resend/seed-seed.json"
+    prefix = "/resend"
+  [providers.stripe]
+    spec = "/config/mocks/stripe/spec-stripe.json"
+    prefix = "/stripe"
+    seed_random = 7
+    strict = true

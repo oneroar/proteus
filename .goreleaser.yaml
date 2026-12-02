@@ -35,7 +35,10 @@ homebrew_casks:
     repository:
       owner: oneroar
       name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+      # Pushed over SSH with a deploy key that can write to the tap and nothing else.
+      git:
+        url: git@github.com:oneroar/homebrew-tap.git
+        private_key: "{{ .Env.HOMEBREW_TAP_DEPLOY_KEY }}"
     homepage: https://github.com/oneroar/proteus
     description: Run a local dev stack of host services and Docker infra, with optional API mocks
     # The binary is not signed or notarised yet, so clear the quarantine flag

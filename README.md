@@ -7,8 +7,8 @@ macOS and Linux. Docker is only needed when the selected stack has infra or mock
 ## Install
 
 ```sh
-brew install oneroar/tap/proteus                          # Homebrew may ask you to `brew trust oneroar/tap` first
-go install github.com/oneroar/proteus/cmd/proteus@latest  # or build from source with Go
+brew install oneroar/tap/proteus
+go install github.com/oneroar/proteus/cmd/proteus@latest   # or build from source with Go
 ```
 
 Archives for macOS and Linux (amd64 and arm64) are attached to every [release](https://github.com/oneroar/proteus/releases). The binaries are not signed yet; the Homebrew cask clears macOS's quarantine flag for you.
@@ -294,5 +294,9 @@ make test-docker  # end-to-end acceptance tests against examples/basic and examp
 ```
 
 `make test-docker` needs Docker. The `examples/mocks` test also needs an engine image tagged `proteus-engine:local` (`make -C ../proteus-engine docker-build`) and is skipped without it, as it is in CI until the engine image is published.
+
+### Releasing
+
+Every push to `main` that passes CI is released. [versioner](https://github.com/DragosDumitrache/versioner) picks the version from the last `v*` tag: new commits bump the patch number. To release a new minor or major version, raise `minor` or `major` in `version.json` in the pull request (for example `"minor": "2"` releases `v0.2.0`). The `release` job then tags the commit and GoReleaser publishes the archives, the GitHub release and the Homebrew cask.
 
 Licensed under MIT. Commits are signed off (DCO).

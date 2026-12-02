@@ -35,3 +35,51 @@ jobs:
         with:
           version: "~> v2"
           args: check
+
+  # Every push to main that passes CI is released: versioner picks the next
+  # version from the last tag and version.json, then GoReleaser publishes it.
+  # The tag is pushed with GITHUB_TOKEN, which does not start another workflow.
+  release:
+    needs: [unit, docker, release-config]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - id: version
+        uses: DragosDumitrache/versioner-action@3.1.0
+      - run: rm -rf versioning-tools   # the action's own checkout; GoReleaser needs a clean tree
+      - id: tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [[ "$VERSION" == *-* ]]; then
+            echo "$VERSION is not a release version; skipping"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "$VERSION is already tagged; skipping"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$VERSION" -m "proteus $VERSION"
+            git push origin "$VERSION"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.tag.outputs.release == 'true'
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}

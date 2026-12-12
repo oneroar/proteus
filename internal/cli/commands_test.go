@@ -1323,7 +1323,7 @@ func TestCheckPrintsWarnings(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(out, "ok: "))
-	assert.Equal(t, `warning: services.api.setup[0].inputs: db has no volumes, so its data is lost on every exit; drop inputs so "migrate" runs on every start`+"\n", errOut)
+	assert.Equal(t, `warning: services.api.setup[0].inputs: db has no volumes, so its data is lost on every exit; if "migrate" writes to it, drop its inputs so it runs on every start`+"\n", errOut)
 }
 
 func TestCheckJSONWarnings(t *testing.T) {
@@ -1337,7 +1337,7 @@ func TestCheckJSONWarnings(t *testing.T) {
 	assert.True(t, v.OK)
 	assert.Equal(t, []ProblemView{{
 		Path:    "services.api.setup[0].inputs",
-		Message: `db has no volumes, so its data is lost on every exit; drop inputs so "migrate" runs on every start`,
+		Message: `db has no volumes, so its data is lost on every exit; if "migrate" writes to it, drop its inputs so it runs on every start`,
 	}}, v.Warnings)
 }
 

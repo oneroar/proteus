@@ -32,7 +32,7 @@ func volumelessSetup(s Stack, svc Service) []Problem {
 			}
 			findings = append(findings, Problem{
 				Path: fmt.Sprintf("%s.%s.setup[%d].inputs", sectionService, svc.Name, i),
-				Message: fmt.Sprintf("%s has no volumes, so its data is lost on every exit; drop inputs so %q runs on every start",
+				Message: fmt.Sprintf("%s has no volumes, so its data is lost on every exit; if %q writes to it, drop its inputs so it runs on every start",
 					need, step.Name),
 			})
 		}

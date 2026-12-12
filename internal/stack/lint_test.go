@@ -21,7 +21,7 @@ func TestLintWarnsOnVolumelessInfra(t *testing.T) {
 
 	assert.Equal(t, []Problem{{
 		Path:    "services.backend.setup[1].inputs",
-		Message: `postgres has no volumes, so its data is lost on every exit; drop inputs so "migrate" runs on every start`,
+		Message: `postgres has no volumes, so its data is lost on every exit; if "migrate" writes to it, drop its inputs so it runs on every start`,
 	}}, Lint(s))
 }
 

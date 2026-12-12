@@ -356,3 +356,27 @@ func pollURL(url string, exited <-chan struct{}, timeout time.Duration) ([]byte,
 	}
 	return nil, fmt.Errorf("stack not ready after %s; last result: %s", timeout, last)
 }
+
+// TestSetupStepsEndToEnd checks the basic example's setup steps: migrate has
+// no inputs, so it runs on every start once Postgres is healthy; build is
+// fingerprinted, so a second up skips it.
+func TestSetupStepsEndToEnd(t *testing.T) {
+	if out, err := basic.proteus("down", "--volumes").CombinedOutput(); err != nil {
+		t.Fatalf("down --volumes: %v\n%s", err, out)
+	}
+	for i, wantSkip := range []bool{false, true} {
+		up := startUp(t, basic, "api")
+		if _, err := pollURL(helloURL, up.exited, 180*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		up.interrupt(t)
+		logs := up.logs.String()
+		if !strings.Contains(logs, "setup:migrate | migrated") {
+			t.Fatalf("run %d: migrate did not reach Postgres:\n%s", i+1, logs)
+		}
+		if skipped := strings.Contains(logs, "setup: build (unchanged)"); skipped != wantSkip {
+			t.Fatalf("run %d: build skipped = %v, want %v:\n%s", i+1, skipped, wantSkip, logs)
+		}
+		assertNothingLeft(t, basic)
+	}
+}

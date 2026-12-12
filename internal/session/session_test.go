@@ -1062,3 +1062,15 @@ func TestSecretFailureFailsGrow(t *testing.T) {
 	assert.Equal(t, "ready", r.status()["api"])
 	require.NoError(t, r.stop(t))
 }
+
+func TestUpWarnsWhenSecretsFileNotIgnored(t *testing.T) {
+	f := writeStack(t, "[secrets]\ntok = { generate = \"hex32\" }\n\n"+
+		service("api", freePort(t), listening(), `env.UPSTREAM = "{{secrets.tok}}"`))
+	require.NoError(t, exec.Command("git", "-C", f.dir, "init", "-q").Run())
+
+	r := startUp(t, f, UpOptions{}, noDocker(t))
+	r.untilStatus(t, map[string]string{"api": "ready"})
+	require.NoError(t, r.stop(t))
+
+	assert.Contains(t, r.out.String(), "! .proteus.env holds your secrets but git does not ignore it; add it to .gitignore\n")
+}

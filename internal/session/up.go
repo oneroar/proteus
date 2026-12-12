@@ -200,6 +200,9 @@ func (s *session) resolve(ctx context.Context) error {
 	if err := s.refreshSecrets(ctx, s.cur.plan); err != nil {
 		return err
 	}
+	if secrets.Unignored(secrets.ForStack(st, s.deps.Environ).File) {
+		fmt.Fprintf(s.out, "! %s %s\n", secrets.FileName, secrets.UnignoredWarning)
+	}
 	return s.replacePlan(s.cur.plan)
 }
 

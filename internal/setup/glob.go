@@ -20,7 +20,8 @@ const nodeModules = "node_modules"
 // unique, slash-separated paths relative to dir. Walking never enters a
 // hidden directory or node_modules unless the pattern names it literally, so
 // "**" stays fast in a large checkout; symlinked directories are not
-// followed, symlinked files are matched.
+// followed, symlinked files are matched, and directories it may not read are
+// skipped.
 func Match(dir string, patterns []string) ([]string, error) {
 	seen := map[string]bool{}
 	for _, pattern := range patterns {
@@ -42,8 +43,11 @@ func matchOne(dir, pattern string, seen map[string]bool) error {
 	root := filepath.Join(dir, filepath.FromSlash(base))
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
 				return nil
+			case errors.Is(err, fs.ErrPermission) && d != nil && d.IsDir() && path != root:
+				return filepath.SkipDir // e.g. a database's data directory owned by another user
 			}
 			return err
 		}

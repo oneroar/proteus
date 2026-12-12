@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -134,18 +136,26 @@ const (
 
 // awaitStartup polls the session's status until done accepts a reply, the
 // supervisor exits (a failure, whether or not the socket answered yet), the
-// timeout passes or ctx is cancelled.
+// timeout passes or ctx is cancelled. Time a service spends setting up does
+// not count against the timeout: setup steps have no timeout of their own.
 func awaitStartup(ctx context.Context, socket string, exited <-chan struct{}, done func(session.Reply) bool, timeout time.Duration) (session.Reply, startupOutcome) {
 	deadline := time.Now().Add(timeout)
+	last := time.Now()
 	for {
 		select {
 		case <-exited:
 			return session.Reply{}, startupFailed
 		default:
 		}
-		if reply, err := callFunc(socket, session.Request{Cmd: "status"}); err == nil && reply.Error == "" && done(reply) {
+		reply, err := callFunc(socket, session.Request{Cmd: "status"})
+		if err == nil && reply.Error == "" && done(reply) {
 			return reply, startupReady
 		}
+		now := time.Now()
+		if err == nil && settingUp(reply) {
+			deadline = deadline.Add(now.Sub(last))
+		}
+		last = now
 		if time.Now().After(deadline) {
 			return session.Reply{}, startupSlow
 		}
@@ -159,14 +169,18 @@ func awaitStartup(ctx context.Context, socket string, exited <-chan struct{}, do
 	}
 }
 
+func settingUp(r session.Reply) bool {
+	return slices.Contains(slices.Collect(maps.Values(r.Services)), stateSettingUp)
+}
+
 // startupDone reports whether a status reply shows startup finished: no
-// service is starting. Without keepGoing a selected service that is absent
+// service is setting up or starting. Without keepGoing a selected service that is absent
 // failed to start, and the supervisor is about to tear down and exit, so that
 // is not done either.
 func startupDone(p plan.Plan, keepGoing bool) func(session.Reply) bool {
 	return func(r session.Reply) bool {
 		for name, st := range r.Services {
-			if st == "starting" {
+			if st == stateStarting || st == stateSettingUp {
 				return false
 			}
 			if !keepGoing && st == stateAbsent && p.States[name] == plan.Selected {

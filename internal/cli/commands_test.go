@@ -1561,3 +1561,39 @@ func TestInitAddsOnlyMissingIgnores(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ".proteus/\n.proteus.env\n", string(ignore))
 }
+
+func TestStartupDoneWaitsForSetup(t *testing.T) {
+	p := plan.Plan{States: map[string]plan.State{"api": plan.Selected}}
+
+	done := startupDone(p, false)
+
+	assert.False(t, done(session.Reply{Services: map[string]string{"api": "setting up"}}))
+	assert.True(t, done(session.Reply{Services: map[string]string{"api": "ready"}}))
+}
+
+func TestAwaitStartupDoesNotCountSetupTime(t *testing.T) {
+	t.Cleanup(swap(&detachPoll, 5*time.Millisecond))
+	start := time.Now()
+	t.Cleanup(swap(&callFunc, func(string, session.Request) (session.Reply, error) {
+		if time.Since(start) < 150*time.Millisecond {
+			return session.Reply{Services: map[string]string{"api": "setting up"}}, nil
+		}
+		return session.Reply{Services: map[string]string{"api": "ready"}}, nil
+	}))
+	p := plan.Plan{States: map[string]plan.State{"api": plan.Selected}}
+
+	_, outcome := awaitStartup(context.Background(), "sock", make(chan struct{}), startupDone(p, false), 50*time.Millisecond)
+
+	assert.Equal(t, startupReady, outcome, "a long setup step must not make up -d report it as slow")
+}
+
+func TestCheckWarnsWhenSecretsFileNotIgnored(t *testing.T) {
+	dir := writeDemo(t, demoStack)
+	require.NoError(t, exec.Command("git", "-C", dir, "init", "-q").Run())
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".proteus.env"), []byte("token=x\n"), 0o600))
+
+	_, errOut, err := run(t, dir, "check")
+
+	require.NoError(t, err)
+	assert.Contains(t, errOut, "warning: .proteus.env: holds your secrets but git does not ignore it; add it to .gitignore\n")
+}

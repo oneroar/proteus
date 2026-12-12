@@ -82,6 +82,9 @@ func checkWarnings(s stack.Stack) ([]stack.Problem, error) {
 		return nil, err
 	}
 	warnings := stack.Lint(s)
+	if secrets.Unignored(r.File) {
+		warnings = append(warnings, stack.Problem{Path: secrets.FileName, Message: secrets.UnignoredWarning})
+	}
 	for _, name := range manual {
 		if _, ok := known[name]; !ok {
 			warnings = append(warnings, stack.Problem{Path: "secrets." + name, Message: "not set in the shell or " + r.File})

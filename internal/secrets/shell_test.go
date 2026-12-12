@@ -52,3 +52,27 @@ func TestGenerateHex32(t *testing.T) {
 	assert.Len(t, a, 64)
 	assert.NotEqual(t, a, b)
 }
+
+func TestShellRunnerHasNoTerminal(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, _, err := ShellRunner(nil)(ctx, t.TempDir(), "exec </dev/tty")
+
+	assert.Error(t, err, "a command must not be able to open the controlling terminal")
+	assert.NoError(t, ctx.Err())
+}
+
+func TestShellRunnerCancelKillsGrandchildren(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		cancel()
+	}()
+	start := time.Now()
+
+	_, _, err := ShellRunner(nil)(ctx, t.TempDir(), "sleep 30 | cat")
+
+	assert.Error(t, err)
+	assert.Less(t, time.Since(start), 5*time.Second, "cancel must not wait for a grandchild holding stdout")
+}

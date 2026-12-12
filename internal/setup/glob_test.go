@@ -95,3 +95,15 @@ func TestMatchDoesNotEnterSkipped(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"app/migrations/0001.py", "app/migrations/__init__.py"}, got)
 }
+
+func TestMatchSkipsUnreadableDirectories(t *testing.T) {
+	dir := tree(t, "app/migrations/1.py", "pgdata/base/x.py")
+	locked := filepath.Join(dir, "pgdata")
+	require.NoError(t, os.Chmod(locked, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	got, err := Match(dir, []string{"**/*.py"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"app/migrations/1.py"}, got)
+}

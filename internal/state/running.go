@@ -8,9 +8,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/oneroar/proteus/internal/fsutil"
 )
 
 // Proc identifies a started host process and its process group.
@@ -35,7 +36,7 @@ func (d Dir) WriteRunning(r Running) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(d.path("running.json"), data, 0o644)
+	return fsutil.WriteFileAtomic(d.path("running.json"), data, 0o644)
 }
 
 // ReadRunning returns the run record; ok is false when none exists. A corrupt
@@ -71,30 +72,4 @@ func Alive(pid int) bool {
 	}
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
-}
-
-// writeFileAtomic writes via a temporary file in the same directory followed
-// by a rename, so readers never observe a partial file.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }

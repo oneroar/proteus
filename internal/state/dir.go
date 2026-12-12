@@ -38,3 +38,6 @@ func (d Dir) Socket() string {
 }
 
 func (d Dir) path(name string) string { return filepath.Join(d.Root, name) }
+
+// SetupDir holds the fingerprints of the setup steps that last succeeded.
+func (d Dir) SetupDir() string { return d.path("setup") }

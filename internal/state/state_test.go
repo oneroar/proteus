@@ -167,3 +167,14 @@ func TestBootTime(t *testing.T) {
 		t.Fatalf("implausible boot time %v", boot)
 	}
 }
+
+func TestSetupDirAndLegacySecretsFile(t *testing.T) {
+	d := Dir{Root: "/s/.proteus/demo"}
+
+	if got := d.SetupDir(); got != "/s/.proteus/demo/setup" {
+		t.Errorf("SetupDir() = %q", got)
+	}
+	if got := d.LegacySecretsFile(); got != "/s/.proteus/demo/secrets.json" {
+		t.Errorf("LegacySecretsFile() = %q", got)
+	}
+}

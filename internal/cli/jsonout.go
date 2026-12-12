@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/oneroar/proteus/internal/plan"
+	"github.com/oneroar/proteus/internal/setup"
 	"github.com/oneroar/proteus/internal/stack"
 )
 
@@ -48,6 +49,17 @@ type PlanServiceView struct {
 	URL     *string           `json:"url"`
 	Ready   string            `json:"ready"`
 	Env     map[string]string `json:"env"`
+	Setup   []PlanStepView    `json:"setup"`
+}
+
+// PlanStepView is a setup step and what `up` would do with it: action is
+// "run" or "skip", reason why. Run has secrets masked.
+type PlanStepView struct {
+	Name   string   `json:"name"`
+	Run    string   `json:"run"`
+	Inputs []string `json:"inputs"`
+	Action string   `json:"action"`
+	Reason string   `json:"reason"`
 }
 
 // StatusView is the `status --json` document. Components is omitted when the
@@ -97,7 +109,7 @@ func problemViews(problems []stack.Problem) []ProblemView {
 
 // planJSON builds the plan document; like the text plan it lists the services
 // `up` would start, not the external ones.
-func planJSON(p plan.Plan, r plan.Resolution) PlanView {
+func planJSON(p plan.Plan, r plan.Resolution, steps map[string][]setup.Decision) PlanView {
 	view := PlanView{
 		Profile:  p.Profile,
 		Order:    nonNil(p.Order),
@@ -116,7 +128,13 @@ func planJSON(p plan.Plan, r plan.Resolution) PlanView {
 		}
 		sv := PlanServiceView{
 			Name: svc.Name, Command: svc.Command, Dir: svc.Dir, Port: positive(svc.Port),
-			Ready: svc.Ready, Env: svc.Env,
+			Ready: svc.Ready, Env: svc.Env, Setup: []PlanStepView{},
+		}
+		for i, d := range steps[svc.Name] {
+			step := svc.Setup[i]
+			sv.Setup = append(sv.Setup, PlanStepView{
+				Name: step.Name, Run: step.Run, Inputs: nonNil(step.Inputs), Action: action(d), Reason: d.Reason,
+			})
 		}
 		if sv.Env == nil {
 			sv.Env = map[string]string{}

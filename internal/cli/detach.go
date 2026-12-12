@@ -113,6 +113,9 @@ func spawnSupervisor(file string, o session.UpOptions, log *os.File) (<-chan str
 	if o.KeepGoing {
 		args = append(args, "--keep-going")
 	}
+	if o.ForceSetup {
+		args = append(args, "--setup")
+	}
 	c := exec.Command(exe, append(args, o.Args...)...)
 	c.Stdout, c.Stderr = log, log
 	c.Env = os.Environ()

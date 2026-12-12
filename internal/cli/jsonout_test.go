@@ -60,7 +60,7 @@ func TestPlanJSONBuilder(t *testing.T) {
 	assert.JSONEq(t, `{"profile":"","order":["db-admin","backend","worker"],`+
 		`"states":{"backend":"selected","worker":"selected","db-admin":"external"},`+
 		`"infra":[],"mocks":[],"warnings":[],"services":[`+
-		`{"name":"backend","command":"run","dir":"/d","port":8000,"url":"http://127.0.0.1:8000","ready":"http://x","env":{"A":"b"}},`+
-		`{"name":"worker","command":"work","dir":"/d","port":null,"url":null,"ready":"","env":{}}]}`,
-		marshal(t, planJSON(p, r)))
+		`{"name":"backend","command":"run","dir":"/d","port":8000,"url":"http://127.0.0.1:8000","ready":"http://x","env":{"A":"b"},"setup":[]},`+
+		`{"name":"worker","command":"work","dir":"/d","port":null,"url":null,"ready":"","env":{},"setup":[]}]}`,
+		marshal(t, planJSON(p, r, nil)))
 }

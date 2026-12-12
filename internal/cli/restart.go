@@ -11,7 +11,8 @@ import (
 )
 
 func newRestartCmd() *cobra.Command {
-	return &cobra.Command{
+	var setup bool
+	cmd := &cobra.Command{
 		Use:   "restart <service>",
 		Short: "Restart a host service of the running stack",
 		Args:  cobra.ExactArgs(1),
@@ -24,7 +25,7 @@ func newRestartCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			reply, err := callFunc(state.For(s).Socket(), session.Request{Cmd: "restart", Service: args[0]})
+			reply, err := callFunc(state.For(s).Socket(), session.Request{Cmd: "restart", Service: args[0], Setup: setup})
 			if err != nil {
 				return notRunning(s.Name)
 			}
@@ -34,4 +35,6 @@ func newRestartCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&setup, "setup", false, "run its setup steps even when their inputs are unchanged")
+	return cmd
 }

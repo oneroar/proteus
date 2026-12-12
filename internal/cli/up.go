@@ -29,6 +29,7 @@ func newUpCmd() *cobra.Command {
 		noTUI     bool
 		detach    bool
 		supervise bool
+		setup     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "up [profile|service...]",
@@ -41,7 +42,7 @@ func newUpCmd() *cobra.Command {
 			out := cmd.OutOrStdout()
 			if supervise {
 				return superviseUp(cmd.Context(), out, file, session.UpOptions{
-					Args: args, External: external, KeepGoing: keepGoing, KeepAlive: true,
+					Args: args, External: external, KeepGoing: keepGoing, KeepAlive: true, ForceSetup: setup,
 				})
 			}
 			if live, err := liveSession(file); err != nil {
@@ -50,9 +51,9 @@ func newUpCmd() *cobra.Command {
 				if len(external) > 0 || keepGoing {
 					return fmt.Errorf("stack %q is already up; --external and --keep-going apply at startup", live)
 				}
-				return startInRunning(cmd.Context(), out, file, args)
+				return startInRunning(cmd.Context(), out, file, args, setup)
 			}
-			opts := session.UpOptions{Args: args, External: external, KeepGoing: keepGoing}
+			opts := session.UpOptions{Args: args, External: external, KeepGoing: keepGoing, ForceSetup: setup}
 			if detach {
 				return upDetached(cmd.Context(), out, cmd.ErrOrStderr(), file, opts)
 			}
@@ -67,6 +68,7 @@ func newUpCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&keepGoing, "keep-going", false, "carry on when a component fails to start")
 	cmd.Flags().BoolVar(&noColor, "no-color", false, "disable coloured log prefixes")
 	cmd.Flags().BoolVar(&noTUI, "no-tui", false, "print plain prefixed logs instead of the terminal UI")
+	cmd.Flags().BoolVar(&setup, "setup", false, "run setup steps even when their inputs are unchanged")
 	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "start the stack in the background; stop it with 'proteus down'")
 	cmd.Flags().BoolVar(&supervise, "supervise", false, "run as the background supervisor of a detached up")
 	_ = cmd.Flags().MarkHidden("supervise")
@@ -117,7 +119,7 @@ func liveSession(file string) (string, error) {
 // needs that are absent are started as dependencies, so no absent-need
 // warnings arise. Services the session runs as external are the user's, so
 // they are left out silently rather than reported as failures.
-func startInRunning(ctx context.Context, out io.Writer, file string, args []string) error {
+func startInRunning(ctx context.Context, out io.Writer, file string, args []string, forceSetup bool) error {
 	s, err := stack.Load(file)
 	if err != nil {
 		return err
@@ -140,7 +142,7 @@ func startInRunning(ctx context.Context, out io.Writer, file string, args []stri
 	if len(names) == 0 {
 		return nil
 	}
-	reply, err := callFunc(socket, session.Request{Cmd: "start", Services: names})
+	reply, err := callFunc(socket, session.Request{Cmd: "start", Services: names, Setup: forceSetup})
 	if err != nil {
 		return notRunning(s.Name)
 	}

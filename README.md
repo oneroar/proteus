@@ -83,6 +83,6 @@ make test-docker  # end-to-end acceptance tests against examples/basic and examp
 
 ### Releasing
 
-Every push to `main` that passes CI is released. [versioner](https://github.com/DragosDumitrache/versioner) picks the version from the last `v*` tag: new commits bump the patch number. To release a new minor or major version, raise `minor` or `major` in `version.json` in the pull request (for example `"minor": "2"` releases `v0.2.0`). The `release` job then tags the commit and GoReleaser publishes the archives, the GitHub release and the Homebrew cask.
+Every push to `main` that passes CI is released, unless nothing but `README.md` and `docs/` changed since the last release. [versioner](https://github.com/DragosDumitrache/versioner) picks the version from the last `v*` tag: new commits bump the patch number. To release a new minor or major version, raise `minor` or `major` in `version.json` in the pull request (for example `"minor": "2"` releases `v0.2.0`). The `release` job then tags the commit and GoReleaser publishes the archives, the GitHub release and the Homebrew cask.
 
 Licensed under MIT. Commits are signed off (DCO).

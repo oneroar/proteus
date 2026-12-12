@@ -1382,3 +1382,33 @@ func TestCheckQuietWhenManualSecretSet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, errOut)
 }
+
+func TestEnvFetchesOnlyTheServicesSecrets(t *testing.T) {
+	dir := writeDemo(t, `[stack]
+name = "demo"
+
+[secrets]
+mine = { command = "echo m" }
+theirs = { command = "touch theirs-ran; echo t" }
+
+[services.api]
+path = "."
+run = "serve"
+env.MINE = "{{secrets.mine}}"
+
+[services.other]
+path = "."
+run = "other"
+env.THEIRS = "{{secrets.theirs}}"
+
+[profiles]
+api = ["api"]
+default = "api"
+`)
+
+	out, _, err := run(t, dir, "env", "api")
+
+	require.NoError(t, err)
+	assert.Equal(t, "export MINE='m'\n", out)
+	assert.NoFileExists(t, filepath.Join(dir, "theirs-ran"))
+}

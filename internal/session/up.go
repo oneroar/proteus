@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -194,7 +193,7 @@ func (s *session) resolve(ctx context.Context) error {
 	for _, name := range conflicts {
 		fmt.Fprintf(s.out, "! %s already has %s; ignored the value in .proteus/%s/secrets.json\n", secrets.FileName, name, st.Name)
 	}
-	res, err := r.Resolve(ctx, st.Secrets, slices.Sorted(maps.Keys(st.Secrets)))
+	res, err := r.Resolve(ctx, st.Secrets, plan.SecretRefs(s.cur.plan))
 	if err != nil {
 		return err
 	}

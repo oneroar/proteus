@@ -3,9 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -38,7 +36,7 @@ func newEnvCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			values, err := resolveSecrets(cmd.Context(), s, dir, slices.Sorted(maps.Keys(s.Secrets)))
+			values, err := resolveSecrets(cmd.Context(), s, dir, plan.SecretRefs(p))
 			if err != nil {
 				return err
 			}

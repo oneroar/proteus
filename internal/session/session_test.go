@@ -985,3 +985,32 @@ func TestUpSecretCommandFailureFailsStartup(t *testing.T) {
 	assert.Contains(t, err.Error(), `secrets.tok: command "echo nope >&2; exit 1" failed: nope`)
 	assert.NotContains(t, r.out.String(), "api ")
 }
+
+func TestUpFetchesOnlyPlannedSecrets(t *testing.T) {
+	webPort := freePort(t)
+	f := writeStack(t, `[secrets]
+backend_tok = { command = "touch backend-ran; echo b" }
+db_pw = { command = "echo pg-secret" }
+
+[profiles]
+web = ["web"]
+
+[infra.db]
+image = "postgres:17"
+port = `+fmt.Sprint(freePort(t))+`
+env.POSTGRES_PASSWORD = "{{secrets.db_pw}}"
+url = "postgres://127.0.0.1:{{port}}/db"
+
+`+service("backend", freePort(t), listening(), `env.UPSTREAM = "{{secrets.backend_tok}}"`)+
+		service("web", webPort, listening(), `needs = ["db"]`))
+
+	var compose []byte
+	dk := &fakeDocker{}
+	dk.onUp = func() { compose, _ = os.ReadFile(f.state().ComposeFile()) }
+	r := startUp(t, f, UpOptions{Args: []string{"web"}}, dk.factory)
+	r.untilStatus(t, map[string]string{"web": "ready"})
+	require.NoError(t, r.stop(t))
+
+	assert.False(t, f.exists("backend-ran"), "a secret only an absent service uses must not be fetched")
+	assert.Contains(t, string(compose), "pg-secret", "an infra secret is fetched before compose runs")
+}

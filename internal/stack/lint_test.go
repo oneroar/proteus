@@ -63,3 +63,19 @@ func TestLintSortedByPath(t *testing.T) {
 	assert.Len(t, got, 2)
 	assert.Equal(t, "services.a.setup[0].inputs", got[0].Path)
 }
+
+func TestReferencedSecrets(t *testing.T) {
+	s := Stack{
+		Services: map[string]Service{
+			"api": {
+				Run: "serve {{secrets.b}}", Ready: "http://x/{{secrets.a}}",
+				Env:   map[string]string{"X": "{{ secrets.c }}", "Y": "{{env.HOME}}"},
+				Setup: []SetupStep{{Name: "i", Run: "npm ci --token {{secrets.d}}"}},
+			},
+		},
+		Infra: map[string]Infra{"db": {URL: "pg://{{secrets.e}}@x", Env: map[string]string{"P": "{{secrets.a}}"}}},
+	}
+
+	assert.Equal(t, []string{"a", "b", "c", "d", "e"}, ReferencedSecrets(s))
+	assert.Empty(t, ReferencedSecrets(Stack{}))
+}

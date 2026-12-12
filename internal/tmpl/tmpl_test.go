@@ -91,3 +91,10 @@ func TestRenderSyntaxError(t *testing.T) {
 	_, err := Render("{{port", func(Ref) (string, error) { return "", nil })
 	assert.ErrorIs(t, err, ErrSyntax)
 }
+
+func TestSecretRefs(t *testing.T) {
+	got := SecretRefs("a {{secrets.b}} {{ secrets.a }}", "{{env.X}} {{db.url}}", "{{secrets.b}}", "{{ broken")
+
+	assert.Equal(t, []string{"a", "b"}, got)
+	assert.Equal(t, []string{}, SecretRefs())
+}

@@ -1,12 +1,17 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"maps"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/oneroar/proteus/internal/plan"
+	"github.com/oneroar/proteus/internal/secrets"
 	"github.com/oneroar/proteus/internal/stack"
 	"github.com/oneroar/proteus/internal/state"
 )
@@ -18,7 +23,8 @@ func newEnvCmd() *cobra.Command {
 		Long: "Print the environment the stack gives a service, as export lines. " +
 			"With the stack up it resolves against that run; otherwise the default " +
 			"selection is used and the service is treated as external, so it can be " +
-			"run from an IDE. Secrets are generated if missing.",
+			"run from an IDE. Secrets missing from the shell and .proteus.env are fetched " +
+			"from their source and saved there.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := loadStack(cmd)
@@ -32,11 +38,11 @@ func newEnvCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			secrets, err := dir.Secrets(s.Secrets)
+			values, err := resolveSecrets(cmd.Context(), s, dir, slices.Sorted(maps.Keys(s.Secrets)))
 			if err != nil {
 				return err
 			}
-			res, err := plan.Resolve(p, plan.Inputs{Secrets: secrets, Environ: environMap()})
+			res, err := plan.Resolve(p, plan.Inputs{Secrets: values, Environ: environMap()})
 			if err != nil {
 				return err
 			}
@@ -78,4 +84,18 @@ func withService(external []string, name string) []string {
 
 func shellQuote(v string) string {
 	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
+}
+
+// resolveSecrets moves secrets an older proteus generated into .proteus.env,
+// then resolves names, failing on any that have no value.
+func resolveSecrets(ctx context.Context, s stack.Stack, dir state.Dir, names []string) (map[string]string, error) {
+	r := secrets.ForStack(s, os.Environ())
+	if _, err := secrets.MigrateLegacy(dir.LegacySecretsFile(), r.File); err != nil {
+		return nil, err
+	}
+	res, err := r.Resolve(ctx, s.Secrets, names)
+	if err != nil {
+		return nil, err
+	}
+	return res.Values, res.Err()
 }

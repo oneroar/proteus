@@ -1,6 +1,10 @@
 package stack
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/oneroar/proteus/internal/tmpl"
+)
 
 // Lint returns advisory findings: things that work but are likely to
 // surprise. They never fail a run, so Load and Validate leave them out.
@@ -34,4 +38,30 @@ func volumelessSetup(s Stack, svc Service) []Problem {
 		}
 	}
 	return findings
+}
+
+// ReferencedSecrets returns the secrets any template of the stack refers to,
+// sorted and unique. Unparseable templates are skipped; validation reports them.
+func ReferencedSecrets(s Stack) []string {
+	var values []string
+	for _, svc := range s.Services {
+		values = append(values, svc.Run, svc.Ready)
+		values = append(values, mapValues(svc.Env)...)
+		for _, step := range svc.Setup {
+			values = append(values, step.Run)
+		}
+	}
+	for _, i := range s.Infra {
+		values = append(values, i.URL)
+		values = append(values, mapValues(i.Env)...)
+	}
+	return tmpl.SecretRefs(values...)
+}
+
+func mapValues(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for _, v := range m {
+		out = append(out, v)
+	}
+	return out
 }

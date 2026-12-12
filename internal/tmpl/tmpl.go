@@ -8,6 +8,8 @@ package tmpl
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -139,4 +141,19 @@ func isIdent(s string) bool {
 		}
 	}
 	return true
+}
+
+// SecretRefs returns the secret names referenced as {{secrets.<name>}} in any
+// of values, sorted and unique. Values that do not parse are skipped.
+func SecretRefs(values ...string) []string {
+	seen := map[string]bool{}
+	for _, v := range values {
+		refs, _ := Refs(v)
+		for _, ref := range refs {
+			if ref.Scope == "secrets" {
+				seen[ref.Field] = true
+			}
+		}
+	}
+	return append([]string{}, slices.Sorted(maps.Keys(seen))...)
 }

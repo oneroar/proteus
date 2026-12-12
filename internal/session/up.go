@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/oneroar/proteus/internal/gen"
 	"github.com/oneroar/proteus/internal/plan"
 	"github.com/oneroar/proteus/internal/runner"
+	"github.com/oneroar/proteus/internal/secrets"
 	"github.com/oneroar/proteus/internal/stack"
 	"github.com/oneroar/proteus/internal/state"
 )
@@ -139,7 +141,7 @@ func (s *session) run(ctx context.Context) (err error) {
 	if err := s.writeRunning(); err != nil {
 		return err
 	}
-	if err := s.resolve(); err != nil {
+	if err := s.resolve(ctx); err != nil {
 		return err
 	}
 	startup, err := s.enqueue(ctx, func(ctx context.Context) error {
@@ -180,13 +182,26 @@ func lock(dir state.Dir, name string) (func(), error) {
 	return release, err
 }
 
-// resolve loads the secrets and renders every template of the plan.
-func (s *session) resolve() error {
-	secrets, err := s.dir.Secrets(s.cur.plan.Stack.Secrets)
+// resolve moves secrets an older proteus generated into .proteus.env, loads
+// the secrets and renders every template of the plan.
+func (s *session) resolve(ctx context.Context) error {
+	st := s.cur.plan.Stack
+	r := secrets.ForStack(st, s.deps.Environ)
+	conflicts, err := secrets.MigrateLegacy(s.dir.LegacySecretsFile(), r.File)
 	if err != nil {
 		return err
 	}
-	s.inputs = plan.Inputs{Secrets: secrets, Environ: envMap(s.deps.Environ)}
+	for _, name := range conflicts {
+		fmt.Fprintf(s.out, "! %s already has %s; ignored the value in .proteus/%s/secrets.json\n", secrets.FileName, name, st.Name)
+	}
+	res, err := r.Resolve(ctx, st.Secrets, slices.Sorted(maps.Keys(st.Secrets)))
+	if err != nil {
+		return err
+	}
+	if err := res.Err(); err != nil {
+		return err
+	}
+	s.inputs = plan.Inputs{Secrets: res.Values, Environ: envMap(s.deps.Environ)}
 	return s.replacePlan(s.cur.plan)
 }
 

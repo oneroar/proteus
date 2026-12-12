@@ -3,9 +3,11 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/oneroar/proteus/internal/secrets"
 	"github.com/oneroar/proteus/internal/stack"
 )
 
@@ -23,7 +25,9 @@ func newCheckCmd() *cobra.Command {
 			s, err := stack.Load(file)
 			var warnings []stack.Problem
 			if err == nil {
-				warnings = stack.Lint(s)
+				if warnings, err = checkWarnings(s); err != nil {
+					return err
+				}
 			}
 			if asJSON {
 				return checkReport(cmd, file, err, warnings)
@@ -60,4 +64,28 @@ func checkReport(cmd *cobra.Command, file string, err error, warnings []stack.Pr
 		return exitError{code: 1}
 	}
 	return nil
+}
+
+// checkWarnings is the stack's lint findings plus every secret that is
+// referenced, has no source and is set neither in the shell nor in
+// .proteus.env, so `up` would fail on it.
+func checkWarnings(s stack.Stack) ([]stack.Problem, error) {
+	r := secrets.ForStack(s, os.Environ())
+	var manual []string
+	for _, name := range stack.ReferencedSecrets(s) {
+		if spec, ok := s.Secrets[name]; ok && spec == (stack.SecretSpec{}) {
+			manual = append(manual, name)
+		}
+	}
+	known, err := r.Known(manual)
+	if err != nil {
+		return nil, err
+	}
+	warnings := stack.Lint(s)
+	for _, name := range manual {
+		if _, ok := known[name]; !ok {
+			warnings = append(warnings, stack.Problem{Path: "secrets." + name, Message: "not set in the shell or " + r.File})
+		}
+	}
+	return warnings, nil
 }

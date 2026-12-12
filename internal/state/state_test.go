@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -138,43 +137,6 @@ func TestAlive(t *testing.T) {
 	}
 	if Alive(cmd.Process.Pid) {
 		t.Error("reaped process should not be alive")
-	}
-}
-
-func TestSecretsStable(t *testing.T) {
-	d := Dir{Root: filepath.Join(t.TempDir(), "state")}
-	specs := map[string]stack.SecretSpec{"jwt": {Generate: "hex32"}}
-	first, err := d.Secrets(specs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(first["jwt"]) {
-		t.Fatalf("jwt = %q, want 64 hex chars", first["jwt"])
-	}
-	second, err := d.Secrets(specs)
-	if err != nil || second["jwt"] != first["jwt"] {
-		t.Fatalf("second = %v err=%v, want stable value", second, err)
-	}
-	info, err := os.Stat(filepath.Join(d.Root, "secrets.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
-	}
-
-	specs["api"] = stack.SecretSpec{Generate: "hex32"}
-	third, err := d.Secrets(specs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if third["jwt"] != first["jwt"] || third["api"] == "" || third["api"] == third["jwt"] {
-		t.Fatalf("third = %v", third)
-	}
-	delete(specs, "jwt")
-	fourth, err := d.Secrets(specs)
-	if err != nil || len(fourth) != 1 || fourth["api"] != third["api"] {
-		t.Fatalf("fourth = %v err=%v", fourth, err)
 	}
 }
 

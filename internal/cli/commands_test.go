@@ -111,9 +111,34 @@ func TestEnvDefaultsToExternal(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	assert.True(t, sortedStrings(lines), "lines are sorted by key: %v", lines)
 
-	secrets, err := os.ReadFile(filepath.Join(dir, ".proteus", "demo", "secrets.json"))
+	secrets, err := os.ReadFile(filepath.Join(dir, ".proteus.env"))
 	require.NoError(t, err)
-	assert.Contains(t, string(secrets), "token")
+	assert.Contains(t, string(secrets), "token=")
+}
+
+func TestEnvRunsSecretCommandOnce(t *testing.T) {
+	dir := writeDemo(t, `[stack]
+name = "demo"
+
+[secrets]
+tok = { command = "echo run >> runs; echo tok-value" }
+
+[services.api]
+path = "."
+run = "serve"
+env.TOKEN = "{{secrets.tok}}"
+`)
+
+	first, _, err := run(t, dir, "env", "api")
+	require.NoError(t, err)
+	second, _, err := run(t, dir, "env", "api")
+	require.NoError(t, err)
+
+	assert.Equal(t, "export TOKEN='tok-value'\n", first)
+	assert.Equal(t, first, second)
+	runs, err := os.ReadFile(filepath.Join(dir, "runs"))
+	require.NoError(t, err)
+	assert.Equal(t, "run\n", string(runs))
 }
 
 func sortedStrings(s []string) bool {
@@ -139,7 +164,7 @@ func TestPlanMasksSecrets(t *testing.T) {
 	assert.Contains(t, out, "Infra: postgres\n")
 	assert.Contains(t, out, "backend: serve --token ***\n")
 	assert.Contains(t, out, "  TOKEN=***\n")
-	assert.NoFileExists(t, filepath.Join(dir, ".proteus", "demo", "secrets.json"))
+	assert.NoFileExists(t, filepath.Join(dir, ".proteus.env"))
 }
 
 func TestPlanShowsExternalAndAbsent(t *testing.T) {
@@ -1320,4 +1345,40 @@ func TestCheckJSONWarningsAlwaysPresent(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, out, `"warnings": []`)
+}
+
+const manualSecretStack = `[stack]
+name = "demo"
+
+[secrets]
+pypi = {}
+unused = {}
+generated = { generate = "hex32" }
+
+[services.api]
+path = "."
+run = "serve"
+env.PYPI = "{{secrets.pypi}}"
+env.GEN = "{{secrets.generated}}"
+`
+
+func TestCheckWarnsOnUnsetManualSecret(t *testing.T) {
+	dir := writeDemo(t, manualSecretStack)
+
+	_, errOut, err := run(t, dir, "check")
+
+	require.NoError(t, err)
+	resolved, _ := filepath.EvalSymlinks(dir)
+	errOut = strings.Replace(errOut, dir, resolved, 1)
+	assert.Equal(t, "warning: secrets.pypi: not set in the shell or "+filepath.Join(resolved, ".proteus.env")+"\n", errOut)
+}
+
+func TestCheckQuietWhenManualSecretSet(t *testing.T) {
+	dir := writeDemo(t, manualSecretStack)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".proteus.env"), []byte("pypi=x\n"), 0o600))
+
+	_, errOut, err := run(t, dir, "check")
+
+	require.NoError(t, err)
+	assert.Empty(t, errOut)
 }

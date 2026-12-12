@@ -934,3 +934,54 @@ func TestUpSinkReplacesPlainOutput(t *testing.T) {
 	require.NoError(t, r.stop(t))
 	assert.NotContains(t, r.out.String(), "| ready")
 }
+
+func TestUpMigratesLegacySecrets(t *testing.T) {
+	port := freePort(t)
+	f := writeStack(t, "[secrets]\ntok = { generate = \"hex32\" }\n\n"+
+		service("api", port, listening(), `env.UPSTREAM = "{{secrets.tok}}"`))
+	require.NoError(t, os.MkdirAll(f.state().Root, 0o755))
+	legacy := filepath.Join(f.state().Root, "secrets.json")
+	require.NoError(t, os.WriteFile(legacy, []byte(`{"tok": "legacy-value"}`), 0o600))
+
+	r := startUp(t, f, UpOptions{}, noDocker(t))
+	r.untilOutput(t, `api\s+\| legacy-value\n`)
+	require.NoError(t, r.stop(t))
+
+	envFile := filepath.Join(f.dir, ".proteus.env")
+	data, err := os.ReadFile(envFile)
+	require.NoError(t, err)
+	assert.Equal(t, "tok=legacy-value\n", string(data))
+	info, err := os.Stat(envFile)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	assert.NoFileExists(t, legacy)
+}
+
+func TestUpLegacyConflictNotice(t *testing.T) {
+	port := freePort(t)
+	f := writeStack(t, "[secrets]\ntok = { generate = \"hex32\" }\n\n"+
+		service("api", port, listening(), `env.UPSTREAM = "{{secrets.tok}}"`))
+	require.NoError(t, os.MkdirAll(f.state().Root, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(f.state().Root, "secrets.json"), []byte(`{"tok": "old"}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, ".proteus.env"), []byte("tok=kept\n"), 0o600))
+
+	r := startUp(t, f, UpOptions{}, noDocker(t))
+	r.untilOutput(t, `api\s+\| kept\n`)
+	require.NoError(t, r.stop(t))
+
+	assert.Equal(t, 1, strings.Count(r.out.String(),
+		"! .proteus.env already has tok; ignored the value in .proteus/"+stackName+"/secrets.json\n"), r.out.String())
+}
+
+func TestUpSecretCommandFailureFailsStartup(t *testing.T) {
+	port := freePort(t)
+	f := writeStack(t, "[secrets]\ntok = { command = \"echo nope >&2; exit 1\" }\n\n"+
+		service("api", port, listening(), `env.UPSTREAM = "{{secrets.tok}}"`))
+
+	r := startUp(t, f, UpOptions{}, noDocker(t))
+	err := r.wait(t)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `secrets.tok: command "echo nope >&2; exit 1" failed: nope`)
+	assert.NotContains(t, r.out.String(), "api ")
+}

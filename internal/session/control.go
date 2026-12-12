@@ -19,10 +19,12 @@ const (
 )
 
 // Request is one control command: "status"; "restart" or "stop" with a
-// Service; or "start" with Services.
+// Service; or "start" with Services. Setup forces the setup steps of what
+// "start" and "restart" bring up to run even when unchanged.
 type Request struct {
 	Cmd, Service string
 	Services     []string `json:",omitempty"`
+	Setup        bool     `json:",omitempty"`
 }
 
 // Reply answers a Request. Services maps every service of the stack to
@@ -98,12 +100,12 @@ func (s *session) dispatch(ctx context.Context, req Request) Reply {
 		defer s.mu.Unlock()
 		return Reply{Services: maps.Clone(s.status), Failed: slices.Clone(s.failed)}
 	case "restart":
-		if err := s.Restart(ctx, req.Service); err != nil {
+		if err := s.Restart(ctx, req.Service, req.Setup); err != nil {
 			return Reply{Error: err.Error()}
 		}
 		return Reply{}
 	case "start":
-		results, err := s.Start(ctx, req.Services)
+		results, err := s.Start(ctx, req.Services, req.Setup)
 		if err != nil {
 			return Reply{Error: err.Error()}
 		}

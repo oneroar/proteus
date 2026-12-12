@@ -28,11 +28,11 @@ const (
 // need first. It returns one result per requested name, in the order they
 // were settled, plus one per need it started; a failure fails alone and the
 // stack keeps running.
-func (s *session) Start(ctx context.Context, names []string) ([]StartResult, error) {
+func (s *session) Start(ctx context.Context, names []string, forceSetup bool) ([]StartResult, error) {
 	var results []StartResult
 	err := s.submit(ctx, func(ctx context.Context) error {
 		var err error
-		results, err = s.grow(ctx, names)
+		results, err = s.grow(ctx, names, forceSetup)
 		return err
 	})
 	if err != nil {
@@ -45,7 +45,7 @@ func (s *session) Start(ctx context.Context, names []string) ([]StartResult, err
 // so teardown collects whatever it starts even when cancelled midway. A
 // service that fails to start stays selected, with status absent, so a later
 // start retries it.
-func (s *session) grow(ctx context.Context, names []string) ([]StartResult, error) {
+func (s *session) grow(ctx context.Context, names []string, forceSetup bool) ([]StartResult, error) {
 	s.mu.Lock()
 	old := s.cur.plan
 	status := maps.Clone(s.status)
@@ -56,7 +56,7 @@ func (s *session) grow(ctx context.Context, names []string) ([]StartResult, erro
 		return results, nil
 	}
 	launch := launchSet(old.Stack, status, wanted)
-	p, res, err := s.growPlan(old, launch)
+	p, res, err := s.growPlan(ctx, old, launch)
 	if err != nil {
 		for _, name := range wanted {
 			results = append(results, StartResult{name, outcomeFailed + err.Error()})
@@ -84,7 +84,7 @@ func (s *session) grow(ctx context.Context, names []string) ([]StartResult, erro
 			}
 			continue
 		}
-		if err := s.bringUp(ctx, svc); err != nil {
+		if err := s.bringUp(ctx, svc, forceSetup); err != nil {
 			if ctx.Err() != nil {
 				return nil, errShuttingDown
 			}
@@ -206,7 +206,7 @@ func startable(status string) bool {
 // growPlan selects and resolves the current selection grown by launch,
 // makes it current, and records it in the run record as a service list. When
 // the record cannot be written, the plan and record stay as they were.
-func (s *session) growPlan(old plan.Plan, launch map[string]string) (plan.Plan, plan.Resolution, error) {
+func (s *session) growPlan(ctx context.Context, old plan.Plan, launch map[string]string) (plan.Plan, plan.Resolution, error) {
 	selection := slices.Collect(maps.Keys(launch))
 	for name, st := range old.States {
 		if st == plan.Selected && !slices.Contains(selection, name) {
@@ -216,6 +216,9 @@ func (s *session) growPlan(old plan.Plan, launch map[string]string) (plan.Plan, 
 	slices.Sort(selection)
 	p, err := plan.SelectServices(old.Stack, selection, old.External)
 	if err != nil {
+		return plan.Plan{}, plan.Resolution{}, err
+	}
+	if err := s.refreshSecrets(ctx, p); err != nil {
 		return plan.Plan{}, plan.Resolution{}, err
 	}
 	res, err := plan.Resolve(p, s.inputs)

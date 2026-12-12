@@ -1014,3 +1014,51 @@ url = "postgres://127.0.0.1:{{port}}/db"
 	assert.False(t, f.exists("backend-ran"), "a secret only an absent service uses must not be fetched")
 	assert.Contains(t, string(compose), "pg-secret", "an infra secret is fetched before compose runs")
 }
+
+func TestRestartRereadsSecrets(t *testing.T) {
+	f := writeStack(t, "[secrets]\ntok = {}\n\n"+service("api", freePort(t), listening(), `env.UPSTREAM = "{{secrets.tok}}"`))
+	envFile := filepath.Join(f.dir, ".proteus.env")
+	require.NoError(t, os.WriteFile(envFile, []byte("tok=first\n"), 0o600))
+
+	r := startUp(t, f, UpOptions{}, noDocker(t))
+	r.untilOutput(t, `api\s+\| first\n`)
+	require.NoError(t, os.WriteFile(envFile, []byte("tok=second\n"), 0o600))
+	reply, err := Call(f.state().Socket(), Request{Cmd: "restart", Service: "api"})
+	require.NoError(t, err)
+	require.Empty(t, reply.Error)
+	r.untilOutput(t, `api\s+\| second\n`)
+	require.NoError(t, r.stop(t))
+}
+
+func TestGrowFetchesNewSecrets(t *testing.T) {
+	f := writeStack(t, "[secrets]\nlate_tok = { command = \"echo run >> runs; echo late-value\" }\n\n"+
+		service("api", freePort(t), listening())+
+		service("late", freePort(t), listening(), `env.UPSTREAM = "{{secrets.late_tok}}"`))
+
+	r := startUp(t, f, UpOptions{Args: []string{"api"}}, noDocker(t))
+	r.untilStatus(t, map[string]string{"api": "ready"})
+	assert.False(t, f.exists("runs"), "late's secret is not fetched before late is started")
+	reply, err := Call(f.state().Socket(), Request{Cmd: "start", Services: []string{"late"}})
+	require.NoError(t, err)
+	assert.Equal(t, []StartResult{{"late", "started"}}, reply.Results)
+	r.untilOutput(t, `late\s+\| late-value\n`)
+	require.NoError(t, r.stop(t))
+
+	assert.Equal(t, "run\n", read(t, f, "runs"))
+	assert.Contains(t, read(t, f, ".proteus.env"), "late_tok=late-value\n")
+}
+
+func TestSecretFailureFailsGrow(t *testing.T) {
+	f := writeStack(t, "[secrets]\nlate_tok = { command = \"echo nope >&2; exit 1\" }\n\n"+
+		service("api", freePort(t), listening())+
+		service("late", freePort(t), listening(), `env.UPSTREAM = "{{secrets.late_tok}}"`))
+
+	r := startUp(t, f, UpOptions{Args: []string{"api"}}, noDocker(t))
+	r.untilStatus(t, map[string]string{"api": "ready"})
+	reply, err := Call(f.state().Socket(), Request{Cmd: "start", Services: []string{"late"}})
+	require.NoError(t, err)
+
+	assert.Equal(t, []StartResult{{"late", `failed: secrets.late_tok: command "echo nope >&2; exit 1" failed: nope`}}, reply.Results)
+	assert.Equal(t, "ready", r.status()["api"])
+	require.NoError(t, r.stop(t))
+}

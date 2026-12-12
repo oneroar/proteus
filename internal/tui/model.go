@@ -223,7 +223,7 @@ func (m Model) act(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case key.Matches(msg, keys.Start):
 		m.notice = "starting " + name + "…"
 		return m, func() tea.Msg {
-			res, err := ctl.Start(context.Background(), []string{name})
+			res, err := ctl.Start(context.Background(), []string{name}, false)
 			if err != nil {
 				return resultMsg{component: name, notice: err.Error(), failed: true}
 			}
@@ -234,7 +234,7 @@ func (m Model) act(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, controllerCall(name, name+" stopped", func() error { return ctl.Stop(context.Background(), name) })
 	default:
 		m.notice = "restarting " + name + "…"
-		return m, controllerCall(name, name+" restarted", func() error { return ctl.Restart(context.Background(), name) })
+		return m, controllerCall(name, name+" restarted", func() error { return ctl.Restart(context.Background(), name, false) })
 	}
 }
 

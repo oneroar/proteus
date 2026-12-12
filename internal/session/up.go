@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,6 +75,9 @@ type UpOptions struct {
 	// KeepAlive keeps Up running when every service has exited, until ctx is
 	// cancelled, so services can be started again.
 	KeepAlive bool
+	// ForceSetup runs the setup steps of the services startup brings up even
+	// when their fingerprints are unchanged.
+	ForceSetup bool
 }
 
 // Up runs the stack until ctx is cancelled, which is a clean stop, or until
@@ -182,26 +186,39 @@ func lock(dir state.Dir, name string) (func(), error) {
 }
 
 // resolve moves secrets an older proteus generated into .proteus.env, loads
-// the secrets and renders every template of the plan.
+// the plan's secrets and renders every template of the plan.
 func (s *session) resolve(ctx context.Context) error {
 	st := s.cur.plan.Stack
-	r := secrets.ForStack(st, s.deps.Environ)
-	conflicts, err := secrets.MigrateLegacy(s.dir.LegacySecretsFile(), r.File)
+	conflicts, err := secrets.MigrateLegacy(s.dir.LegacySecretsFile(), secrets.ForStack(st, s.deps.Environ).File)
 	if err != nil {
 		return err
 	}
 	for _, name := range conflicts {
 		fmt.Fprintf(s.out, "! %s already has %s; ignored the value in .proteus/%s/secrets.json\n", secrets.FileName, name, st.Name)
 	}
-	res, err := r.Resolve(ctx, st.Secrets, plan.SecretRefs(s.cur.plan))
+	s.inputs = plan.Inputs{Secrets: map[string]string{}, Environ: envMap(s.deps.Environ)}
+	if err := s.refreshSecrets(ctx, s.cur.plan); err != nil {
+		return err
+	}
+	return s.replacePlan(s.cur.plan)
+}
+
+// refreshSecrets reads the secrets p references again, fetching any that
+// are missing, so an edit to .proteus.env reaches the next service started.
+// It replaces s.inputs rather than changing it; only the worker, or resolve
+// before it starts, calls it.
+func (s *session) refreshSecrets(ctx context.Context, p plan.Plan) error {
+	res, err := secrets.ForStack(p.Stack, s.deps.Environ).Resolve(ctx, p.Stack.Secrets, plan.SecretRefs(p))
 	if err != nil {
 		return err
 	}
 	if err := res.Err(); err != nil {
 		return err
 	}
-	s.inputs = plan.Inputs{Secrets: res.Values, Environ: envMap(s.deps.Environ)}
-	return s.replacePlan(s.cur.plan)
+	values := maps.Clone(s.inputs.Secrets)
+	maps.Copy(values, res.Values)
+	s.inputs = plan.Inputs{Secrets: values, Environ: s.inputs.Environ}
+	return nil
 }
 
 // startup checks the plan's ports, then brings up its containers and its

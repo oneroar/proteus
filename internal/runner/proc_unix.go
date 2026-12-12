@@ -21,6 +21,7 @@ const outputSettle = 500 * time.Millisecond
 type Spec struct {
 	Name, Dir, Command string
 	Env                []string // full environment, KEY=VALUE
+	Prefix             string   // put before every output line, e.g. "setup:install | "
 }
 
 // Exit is how a process ended. Code is -1 when it was killed by a signal, and
@@ -54,7 +55,7 @@ func Start(s Spec, mux *Mux) (*Proc, error) {
 	cmd.Env = append([]string{}, s.Env...) // never nil: nil would inherit our environment
 	cmd.Stdout, cmd.Stderr = w, w
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	out := mux.Writer(s.Name)
+	out := mux.Writer(s.Name, s.Prefix)
 	err = cmd.Start()
 	_ = w.Close()
 	if err != nil {

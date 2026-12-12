@@ -826,11 +826,11 @@ func (f fakeController) Status() session.Snapshot {
 	}
 	return session.Snapshot{Stack: "demo", Components: []session.Component{{Name: "api", Kind: "service", State: state}}}
 }
-func (fakeController) Start(context.Context, []string) ([]session.StartResult, error) {
+func (fakeController) Start(context.Context, []string, bool) ([]session.StartResult, error) {
 	return nil, nil
 }
-func (fakeController) Stop(context.Context, string) error    { return nil }
-func (fakeController) Restart(context.Context, string) error { return nil }
+func (fakeController) Stop(context.Context, string) error          { return nil }
+func (fakeController) Restart(context.Context, string, bool) error { return nil }
 
 func press(s tea.Model, key string) (tea.Model, tea.Cmd) {
 	return s.Update(tea.KeyPressMsg{Code: rune(key[0]), Text: key})

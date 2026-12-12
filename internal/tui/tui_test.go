@@ -37,7 +37,7 @@ func (f *fakeController) Status() session.Snapshot {
 	return f.snap
 }
 
-func (f *fakeController) Start(_ context.Context, names []string) ([]session.StartResult, error) {
+func (f *fakeController) Start(_ context.Context, names []string, _ bool) ([]session.StartResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "start "+strings.Join(names, ","))
@@ -51,10 +51,14 @@ func (f *fakeController) Stop(_ context.Context, name string) error {
 	return f.err
 }
 
-func (f *fakeController) Restart(_ context.Context, name string) error {
+func (f *fakeController) Restart(_ context.Context, name string, forceSetup bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, "restart "+name)
+	call := "restart "
+	if forceSetup {
+		call = "restart+setup "
+	}
+	f.calls = append(f.calls, call+name)
 	return f.err
 }
 

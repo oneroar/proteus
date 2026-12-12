@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oneroar/proteus/internal/runner"
+	"github.com/oneroar/proteus/internal/setup"
 	"github.com/oneroar/proteus/internal/stack"
 	"github.com/oneroar/proteus/internal/state"
 )
@@ -27,8 +28,9 @@ const (
 
 // Down stops the stack. A live `up` is sent SIGINT so it tears down itself;
 // what a dead one left behind is cleaned up here. With volumes, the compose
-// project's volumes are removed as well.
-func Down(ctx context.Context, stackFile string, volumes bool, d Deps) error {
+// project's volumes are removed as well, and so are the setup fingerprints:
+// a migration recorded against a database that is gone must run again.
+func Down(ctx context.Context, stackFile string, volumes bool, d Deps) (err error) {
 	out := d.Out
 	if out == nil {
 		out = io.Discard
@@ -38,6 +40,13 @@ func Down(ctx context.Context, stackFile string, volumes bool, d Deps) error {
 		return err
 	}
 	dir := state.For(s)
+	if volumes {
+		defer func() {
+			if err == nil {
+				err = setup.Store{Dir: dir.SetupDir()}.Clear()
+			}
+		}()
+	}
 	_, recorded, rerr := dir.ReadRunning()
 	if !recorded && rerr == nil && !exists(dir.ComposeFile()) {
 		fmt.Fprintf(out, "stack %q is not running\n", s.Name)

@@ -138,7 +138,7 @@ func TestRestartReResolvesAgainstCurrentPlan(t *testing.T) {
 	s := ctl.(*session)
 	require.NoError(t, s.submit(context.Background(), func(context.Context) error { return s.replacePlan(grown) }))
 
-	require.NoError(t, ctl.Restart(context.Background(), "backend"))
+	require.NoError(t, ctl.Restart(context.Background(), "backend", false))
 	r.untilOutput(t, fmt.Sprintf(`backend\s+\| upstream=http://127\.0\.0\.1:%d\n`, webPort))
 	require.NoError(t, r.stop(t))
 }
@@ -155,7 +155,7 @@ func TestStartQueuesBehindStartup(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		results, err := ctl.Start(context.Background(), []string{"slow"})
+		results, err := ctl.Start(context.Background(), []string{"slow"}, false)
 		done <- outcome{results, err, component(ctl.Status(), "slow").State}
 	}()
 	select {
@@ -261,7 +261,7 @@ func TestOpQueuedBehindFailedStartupShutsDown(t *testing.T) {
 	r.until(t, "api starting", func() bool { return f.exists("starts") })
 
 	restarted := make(chan error, 1)
-	go func() { restarted <- ctl.Restart(context.Background(), "api") }()
+	go func() { restarted <- ctl.Restart(context.Background(), "api", false) }()
 	require.ErrorContains(t, r.wait(t), "api failed to start")
 	select {
 	case err := <-restarted:
@@ -281,9 +281,9 @@ func TestOpDuringTeardownShutsDown(t *testing.T) {
 
 	r.cancel()
 	untilEvent(t, events, Event{Kind: StateChanged, Component: "backend", State: "stopping"})
-	require.ErrorIs(t, ctl.Restart(context.Background(), "backend"), errShuttingDown)
+	require.ErrorIs(t, ctl.Restart(context.Background(), "backend", false), errShuttingDown)
 	require.NoError(t, r.wait(t))
-	require.ErrorIs(t, ctl.Restart(context.Background(), "backend"), errShuttingDown)
+	require.ErrorIs(t, ctl.Restart(context.Background(), "backend", false), errShuttingDown)
 	assert.Equal(t, 1, starts(t, f), "an op ran during teardown")
 	assertTornDown(t, f)
 }
@@ -325,7 +325,7 @@ func must[T any](v T, err error) T {
 // start calls ctl.Start and fails the test on an error.
 func start(t *testing.T, ctl Controller, names ...string) []StartResult {
 	t.Helper()
-	results, err := ctl.Start(context.Background(), names)
+	results, err := ctl.Start(context.Background(), names, false)
 	require.NoError(t, err)
 	return results
 }
@@ -594,7 +594,7 @@ func TestTeardownDuringRuntimeStart(t *testing.T) {
 
 	started := make(chan error, 1)
 	go func() {
-		_, err := ctl.Start(context.Background(), []string{"web"})
+		_, err := ctl.Start(context.Background(), []string{"web"}, false)
 		started <- err
 	}()
 	r.untilStatus(t, map[string]string{"web": "starting"})

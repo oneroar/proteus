@@ -22,8 +22,10 @@ type Stack struct {
 	Mocks          map[string]Mock
 }
 
-// SecretSpec describes how a secret is produced; only "hex32" exists in v1.
-type SecretSpec struct{ Generate string }
+// SecretSpec says where a secret's value comes from when neither the shell
+// nor .proteus.env holds it: Generate ("hex32") makes one, Command prints one.
+// Both empty means the developer sets it by hand.
+type SecretSpec struct{ Generate, Command string }
 
 // Service is a host process started from a working directory.
 type Service struct {
@@ -32,6 +34,15 @@ type Service struct {
 	Needs                  []string
 	ReadyTimeout           time.Duration
 	Env                    map[string]string
+	Setup                  []SetupStep // in declaration order
+}
+
+// SetupStep is a command run in the service's directory before it starts.
+// It re-runs only when the files its Inputs globs match have changed; a step
+// without Inputs runs on every start.
+type SetupStep struct {
+	Name, Run string
+	Inputs    []string // globs relative to the service path, as written
 }
 
 // Infra is a containerised dependency such as a database.

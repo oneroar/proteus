@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
+
 	"github.com/oneroar/proteus/internal/tmpl"
 )
 
@@ -133,8 +135,53 @@ func validateServices(s Stack, comps map[string]component) []Problem {
 		for _, v := range keys(svc.Env) {
 			problems = append(problems, checkTemplate(s, comps, self, base+".env."+v, svc.Env[v])...)
 		}
+		problems = append(problems, validateSetup(s, comps, self, base, svc.Setup)...)
 	}
 	return append(problems, dependencyCycles(s)...)
+}
+
+// validateSetup checks a service's setup steps. Templates in a step's run
+// address the service, as its own run does.
+func validateSetup(s Stack, comps map[string]component, self component, base string, steps []SetupStep) []Problem {
+	var problems []Problem
+	seen := map[string]int{}
+	for i, step := range steps {
+		path := fmt.Sprintf("%s.setup[%d]", base, i)
+		switch {
+		case step.Name == "":
+			problems = append(problems, Problem{path + ".name", "required"})
+		case !namePattern.MatchString(step.Name):
+			problems = append(problems, Problem{path + ".name", "must match [a-z0-9][a-z0-9_-]*"})
+		default:
+			if first, ok := seen[step.Name]; ok {
+				problems = append(problems, Problem{path + ".name", fmt.Sprintf("name %q is already used by setup[%d]", step.Name, first)})
+			} else {
+				seen[step.Name] = i
+			}
+		}
+		if step.Run == "" {
+			problems = append(problems, Problem{path + ".run", "required"})
+		}
+		problems = append(problems, checkTemplate(s, comps, self, path+".run", step.Run)...)
+		for j, input := range step.Inputs {
+			if msg := inputProblem(input); msg != "" {
+				problems = append(problems, Problem{fmt.Sprintf("%s.inputs[%d]", path, j), msg})
+			}
+		}
+	}
+	return problems
+}
+
+func inputProblem(input string) string {
+	switch {
+	case input == "":
+		return "must not be empty"
+	case filepath.IsAbs(input) || strings.HasPrefix(input, "~"):
+		return "must be relative to the service path"
+	case !doublestar.ValidatePattern(input):
+		return "invalid glob: " + input
+	}
+	return ""
 }
 
 func validateInfra(s Stack, comps map[string]component) []Problem {
@@ -395,7 +442,11 @@ func validateProfiles(s Stack) []Problem {
 func validateSecrets(s Stack) []Problem {
 	var problems []Problem
 	for _, name := range keys(s.Secrets) {
-		if s.Secrets[name].Generate != generatorHex32 {
+		spec := s.Secrets[name]
+		switch {
+		case spec.Generate != "" && spec.Command != "":
+			problems = append(problems, Problem{"secrets." + name, "set generate or command, not both"})
+		case spec.Generate != "" && spec.Generate != generatorHex32:
 			problems = append(problems, Problem{"secrets." + name + ".generate", `must be "hex32"`})
 		}
 	}

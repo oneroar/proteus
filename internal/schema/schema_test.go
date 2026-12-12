@@ -73,6 +73,10 @@ func TestSchemaRejectsInvalidStacks(t *testing.T) {
 		"bad generate":        {"[secrets]\nk = { generate = \"uuid\" }", "/secrets/k/generate"},
 		"profile not a list":  {"[profiles]\nweb = \"api\"", "/profiles/web"},
 		"default not string":  {"[profiles]\ndefault = [\"api\"]", "/profiles/default"},
+		"both secret sources": {"[secrets]\nk = { generate = \"hex32\", command = \"x\" }", "/secrets/k"},
+		"empty command":       {"[secrets]\nk = { command = \"\" }", "/secrets/k/command"},
+		"step without run":    {"[[services.a.setup]]\nname = \"i\"", "/services/a/setup/0"},
+		"unknown step key":    {"[[services.a.setup]]\nname = \"i\"\nrun = \"x\"\ntimeout = \"1m\"", "/services/a/setup/0"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

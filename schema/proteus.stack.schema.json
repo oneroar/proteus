@@ -43,10 +43,10 @@
     },
     "secrets": {
       "type": "object",
-      "description": "Secrets generated once and kept in the state dir; reference as {{secrets.<name>}}.",
+      "description": "Per-developer values kept in .proteus.env beside the stack file; reference as {{secrets.<name>}}. The shell's variable of the same name wins over the file; a missing value comes from the secret's source and is saved to the file.",
       "additionalProperties": {
         "type": "object",
-        "description": "One generated secret.",
+        "description": "One secret. With neither generate nor command, the developer sets it in .proteus.env.",
         "additionalProperties": false,
         "properties": {
           "generate": {
@@ -55,7 +55,18 @@
               "hex32"
             ],
             "description": "How the secret is produced; only hex32 (32 random bytes, hex-encoded) exists."
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Shell command, run once via `sh -c` in the stack directory, whose trimmed stdout is the value, e.g. \"gh auth token\"."
           }
+        },
+        "not": {
+          "required": [
+            "generate",
+            "command"
+          ]
         }
       }
     },
@@ -101,6 +112,38 @@
             "description": "Environment variables for the process; values may use {{ref}} templates.",
             "additionalProperties": {
               "type": "string"
+            }
+          },
+          "setup": {
+            "type": "array",
+            "description": "Commands run in order in the service's directory, with its env, after its needs are ready and before it starts. A step with inputs re-runs only when the files they match changed.",
+            "items": {
+              "type": "object",
+              "description": "One setup step.",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                  "description": "Unique within the service; labels the step's output."
+                },
+                "run": {
+                  "type": "string",
+                  "description": "Shell command, run via `sh -c`; {{ref}} templates are expanded as in the service's run."
+                },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Globs relative to the service path (** matches any depth, but skips hidden directories and node_modules unless named). Without inputs the step runs on every start."
+                }
+              },
+              "required": [
+                "name",
+                "run"
+              ]
             }
           }
         },

@@ -1272,3 +1272,52 @@ func TestTextOutputUnchanged(t *testing.T) {
 		"",
 	}, "\n"), out)
 }
+
+const volumelessStack = `[stack]
+name = "demo"
+
+[services.api]
+path = "."
+run = "serve"
+needs = ["db"]
+
+[[services.api.setup]]
+name = "migrate"
+run = "migrate"
+inputs = ["migrations/*.sql"]
+
+[infra.db]
+image = "postgres:17"
+`
+
+func TestCheckPrintsWarnings(t *testing.T) {
+	dir := writeDemo(t, volumelessStack)
+
+	out, errOut, err := run(t, dir, "check")
+
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(out, "ok: "))
+	assert.Equal(t, `warning: services.api.setup[0].inputs: db has no volumes, so its data is lost on every exit; drop inputs so "migrate" runs on every start`+"\n", errOut)
+}
+
+func TestCheckJSONWarnings(t *testing.T) {
+	dir := writeDemo(t, volumelessStack)
+
+	out, _, err := run(t, dir, "check", "--json")
+
+	require.NoError(t, err)
+	var v CheckView
+	require.NoError(t, json.Unmarshal([]byte(out), &v))
+	assert.True(t, v.OK)
+	assert.Equal(t, []ProblemView{{
+		Path:    "services.api.setup[0].inputs",
+		Message: `db has no volumes, so its data is lost on every exit; drop inputs so "migrate" runs on every start`,
+	}}, v.Warnings)
+}
+
+func TestCheckJSONWarningsAlwaysPresent(t *testing.T) {
+	out, _, err := run(t, writeDemo(t, demoStack), "check", "--json")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, `"warnings": []`)
+}

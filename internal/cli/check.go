@@ -21,8 +21,12 @@ func newCheckCmd() *cobra.Command {
 				return err
 			}
 			s, err := stack.Load(file)
+			var warnings []stack.Problem
+			if err == nil {
+				warnings = stack.Lint(s)
+			}
 			if asJSON {
-				return checkReport(cmd, file, err)
+				return checkReport(cmd, file, err, warnings)
 			}
 			var problems *stack.Errors
 			if errors.As(err, &problems) {
@@ -31,6 +35,9 @@ func newCheckCmd() *cobra.Command {
 			}
 			if err != nil {
 				return err
+			}
+			for _, w := range warnings {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "ok: %s\n", s.File)
 			return err
@@ -41,8 +48,8 @@ func newCheckCmd() *cobra.Command {
 }
 
 // checkReport prints the JSON report for load's result; problems exit 1.
-func checkReport(cmd *cobra.Command, file string, err error) error {
-	view, ok := checkJSON(file, err)
+func checkReport(cmd *cobra.Command, file string, err error, warnings []stack.Problem) error {
+	view, ok := checkJSON(file, err, warnings)
 	if !ok {
 		return err
 	}

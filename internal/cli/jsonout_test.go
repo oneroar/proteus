@@ -20,15 +20,15 @@ func marshal(t *testing.T, v any) string {
 }
 
 func TestCheckJSONBuilder(t *testing.T) {
-	ok, handled := checkJSON("a.toml", nil)
+	ok, handled := checkJSON("a.toml", nil, nil)
 	assert.True(t, handled)
-	assert.JSONEq(t, `{"ok":true,"file":"a.toml","problems":[]}`, marshal(t, ok))
+	assert.JSONEq(t, `{"ok":true,"file":"a.toml","problems":[],"warnings":[]}`, marshal(t, ok))
 
-	bad, handled := checkJSON("a.toml", &stack.Errors{Problems: []stack.Problem{{Path: "x", Message: "m"}, {Message: "whole"}}})
+	bad, handled := checkJSON("a.toml", &stack.Errors{Problems: []stack.Problem{{Path: "x", Message: "m"}, {Message: "whole"}}}, nil)
 	assert.True(t, handled)
-	assert.JSONEq(t, `{"ok":false,"file":"a.toml","problems":[{"path":"x","message":"m"},{"path":"","message":"whole"}]}`, marshal(t, bad))
+	assert.JSONEq(t, `{"ok":false,"file":"a.toml","problems":[{"path":"x","message":"m"},{"path":"","message":"whole"}],"warnings":[]}`, marshal(t, bad))
 
-	_, handled = checkJSON("a.toml", errors.New("permission denied"))
+	_, handled = checkJSON("a.toml", errors.New("permission denied"), nil)
 	assert.False(t, handled)
 }
 

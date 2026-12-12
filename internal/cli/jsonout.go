@@ -15,6 +15,7 @@ type CheckView struct {
 	OK       bool          `json:"ok"`
 	File     string        `json:"file"`
 	Problems []ProblemView `json:"problems"`
+	Warnings []ProblemView `json:"warnings"` // advisory; never affect ok or the exit code
 }
 
 // ProblemView is one stack-file problem; Path is empty when it concerns the
@@ -70,8 +71,8 @@ type ComponentView struct {
 // checkJSON builds the check report for the result of loading file. The bool
 // is false when err is not a list of stack-file problems, which the caller
 // reports as an ordinary error.
-func checkJSON(file string, err error) (CheckView, bool) {
-	view := CheckView{File: file, Problems: []ProblemView{}}
+func checkJSON(file string, err error, warnings []stack.Problem) (CheckView, bool) {
+	view := CheckView{File: file, Problems: []ProblemView{}, Warnings: problemViews(warnings)}
 	if err == nil {
 		view.OK = true
 		return view, true
@@ -84,6 +85,14 @@ func checkJSON(file string, err error) (CheckView, bool) {
 		view.Problems = append(view.Problems, ProblemView{Path: p.Path, Message: p.Message})
 	}
 	return view, true
+}
+
+func problemViews(problems []stack.Problem) []ProblemView {
+	views := make([]ProblemView, len(problems))
+	for i, p := range problems {
+		views[i] = ProblemView{Path: p.Path, Message: p.Message}
+	}
+	return views
 }
 
 // planJSON builds the plan document; like the text plan it lists the services

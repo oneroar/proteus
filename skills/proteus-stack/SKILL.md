@@ -5,7 +5,7 @@ description: Use when asked to set up, write, fix or extend a proteus.stack.toml
 
 # Writing a proteus.stack.toml
 
-This guide is for an AI agent asked to set up, fix or extend a Proteus stack for a codebase. Proteus runs host services, Docker infra and stateful mocks of third-party APIs from one `proteus.stack.toml`. Read the guide, then work through the workflow. Don't restate the key reference from memory: `proteus schema` prints the JSON Schema for the file, and the README has the full reference.
+This guide is for an AI agent asked to set up, fix or extend a Proteus stack for a codebase. Proteus runs host services, Docker infra and stateful mocks of third-party APIs from one `proteus.stack.toml`. Read the guide, then work through the workflow. Don't restate the key reference from memory: `proteus schema` prints the JSON Schema for the file, and [docs/reference.md](https://github.com/oneroar/proteus/blob/main/docs/reference.md) has the full reference.
 
 ## The stack model
 

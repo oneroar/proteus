@@ -36,7 +36,8 @@ jobs:
           version: "~> v2"
           args: check
 
-  # Every push to main that passes CI is released: versioner picks the next
+  # Every push to main that passes CI and changes more than README.md and
+  # docs/ since the last tag is released: versioner picks the next
   # version from the last tag and version.json, then GoReleaser publishes it.
   # The tag is pushed with GITHUB_TOKEN, which does not start another workflow.
   release:
@@ -62,8 +63,12 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
           if [[ "$VERSION" == *-* ]]; then
             echo "$VERSION is not a release version; skipping"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$last" ]] && git diff --quiet "$last" HEAD -- . ':!README.md' ':!docs/'; then
+            echo "only docs changed since $last; skipping"
             echo "release=false" >> "$GITHUB_OUTPUT"
           elif git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
             echo "$VERSION is already tagged; skipping"

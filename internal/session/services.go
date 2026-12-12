@@ -20,10 +20,12 @@ import (
 // Service states reported over the control socket.
 const (
 	statusStarting = "starting"
-	statusReady    = "ready"
-	statusExternal = "external"
-	statusAbsent   = "absent"
-	statusStopped  = "stopped"
+	// statusSettingUp is a service whose setup steps are running.
+	statusSettingUp = "setting up"
+	statusReady     = "ready"
+	statusExternal  = "external"
+	statusAbsent    = "absent"
+	statusStopped   = "stopped"
 	// statusExitedPrefix starts "exited (code N)".
 	statusExitedPrefix = "exited"
 )
@@ -78,6 +80,7 @@ type hostProc struct {
 
 	ready    bool // guarded by session.mu
 	stopping bool // guarded by session.mu; its exit is expected, not reported
+	setup    bool // a setup step: waited for by its runner, never watched
 }
 
 // newMux delivers log lines to the Deps' Sink, or as plain lines to out.
@@ -124,7 +127,7 @@ func newSession(p plan.Plan, dir state.Dir, o UpOptions, d Deps, out io.Writer, 
 // starts.
 func (s *session) startServices(ctx context.Context) error {
 	for _, svc := range s.cur.res.Services {
-		err := s.bringUp(ctx, svc)
+		err := s.bringUp(ctx, svc, s.opts.ForceSetup)
 		if err == nil {
 			continue
 		}
@@ -141,8 +144,16 @@ func (s *session) startServices(ctx context.Context) error {
 }
 
 // bringUp starts a host service, or for an External one only waits for it,
-// and returns once it is ready. A host process that fails is stopped again.
-func (s *session) bringUp(ctx context.Context, svc plan.ResolvedService) error {
+// and returns once it is ready. Its setup steps run first; forceSetup runs
+// them whatever their fingerprints say. A host process that fails is
+// stopped again.
+func (s *session) bringUp(ctx context.Context, svc plan.ResolvedService, forceSetup bool) error {
+	if !svc.External && len(svc.Setup) > 0 {
+		s.setStatus(svc.Name, statusSettingUp)
+		if err := s.runSetup(ctx, svc, forceSetup); err != nil {
+			return err
+		}
+	}
 	s.setStatus(svc.Name, statusStarting)
 	if svc.External {
 		if err := runner.WaitReady(ctx, probe(svc), svc.ReadyTimeout); err != nil {

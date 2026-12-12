@@ -199,7 +199,7 @@ func (m Model) key(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case key.Matches(msg, keys.Follow):
 		m.follow = true
 		m.vp.GotoBottom()
-	case key.Matches(msg, keys.Start, keys.Stop, keys.Restart):
+	case key.Matches(msg, keys.Start, keys.Stop, keys.Restart, keys.RestartSetup):
 		return m.act(msg)
 	}
 	return m, nil
@@ -207,7 +207,7 @@ func (m Model) key(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 
 func requestQuit() tea.Msg { return QuitRequested{} }
 
-// act runs s, x or r on the selected service. Infra and mocks run for the
+// act runs s, x, r or R on the selected service. Infra and mocks run for the
 // whole stack, so they refuse.
 func (m Model) act(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	c, ok := m.current()
@@ -223,7 +223,7 @@ func (m Model) act(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case key.Matches(msg, keys.Start):
 		m.notice = "starting " + name + "…"
 		return m, func() tea.Msg {
-			res, err := ctl.Start(context.Background(), []string{name})
+			res, err := ctl.Start(context.Background(), []string{name}, false)
 			if err != nil {
 				return resultMsg{component: name, notice: err.Error(), failed: true}
 			}
@@ -232,9 +232,12 @@ func (m Model) act(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case key.Matches(msg, keys.Stop):
 		m.notice = "stopping " + name + "…"
 		return m, controllerCall(name, name+" stopped", func() error { return ctl.Stop(context.Background(), name) })
+	case key.Matches(msg, keys.RestartSetup):
+		m.notice = "restarting " + name + " with setup…"
+		return m, controllerCall(name, name+" restarted with setup", func() error { return ctl.Restart(context.Background(), name, true) })
 	default:
 		m.notice = "restarting " + name + "…"
-		return m, controllerCall(name, name+" restarted", func() error { return ctl.Restart(context.Background(), name) })
+		return m, controllerCall(name, name+" restarted", func() error { return ctl.Restart(context.Background(), name, false) })
 	}
 }
 

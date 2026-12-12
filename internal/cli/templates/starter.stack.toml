@@ -13,8 +13,11 @@ dev = ["app"]
 default = "dev"
 
 [secrets]
-# Generated once on first use and kept in .proteus/<name>/; reference as {{secrets.session_key}}.
+# Kept in .proteus.env beside this file (don't commit it); reference as {{secrets.session_key}}.
+# A shell variable of the same name wins. A missing value is generated, fetched by
+# `command`, or, for `{}`, must be set in .proteus.env by each developer.
 session_key = { generate = "hex32" }
+# npm_token = { command = "gh auth token" }   # run once, the output is saved
 
 [services.app]
 path = "../app"                          # working directory of the process
@@ -24,6 +27,19 @@ needs = ["postgres"]                     # infra, mocks and services that must b
 # ready = "http://127.0.0.1:{{port}}/health"   # optional; default: TCP connect on `port`
 env.DATABASE_URL = "{{postgres.url}}"
 env.SESSION_KEY = "{{secrets.session_key}}"
+
+# Setup steps run in order before the service starts, once its needs are ready.
+# A step with `inputs` runs again only when the files they match change;
+# `proteus up --setup` forces every step.
+# [[services.app.setup]]
+# name = "install"
+# run = "npm ci"
+# inputs = ["package-lock.json"]
+#
+# [[services.app.setup]]
+# name = "migrate"
+# run = "npm run migrate"
+# inputs = ["migrations/**"]
 
 [infra.postgres]
 image = "postgres:17"

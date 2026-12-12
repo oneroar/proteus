@@ -35,7 +35,7 @@ func glyph(state string) (string, lipgloss.Style) {
 	switch {
 	case state == "ready" || state == "healthy":
 		return "●", green
-	case state == "starting" || state == "stopping":
+	case state == "starting" || state == "setting up" || state == "stopping":
 		return "◌", yellow
 	case state == "external":
 		return "◆", cyan

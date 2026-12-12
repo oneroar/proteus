@@ -18,6 +18,18 @@ ready = "http://127.0.0.1:{{port}}/healthz"
 env.PORT = "{{port}}"
 env.DATABASE_URL = "{{postgres.url}}"
 
+# Compiles the API ahead of its start; skipped while its sources are unchanged.
+[[services.api.setup]]
+name = "build"
+run = "go build -o /dev/null ./api"
+inputs = ["api/*.go"]
+
+# Stands in for a migration. Postgres has no volume here, so its data is gone
+# after every run: the step has no inputs and runs on every start.
+[[services.api.setup]]
+name = "migrate"
+run = "go run ./api -migrate"
+
 [services.client]
 path = "."
 run = "go run ./client"

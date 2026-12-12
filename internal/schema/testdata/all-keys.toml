@@ -7,6 +7,8 @@ default = "web"
 
 [secrets]
 jwt_key = { generate = "hex32" }
+npm_token = { command = "gh auth token" }
+pypi_token = {}
 
 [services.api]
 path = "./api"
@@ -17,6 +19,15 @@ ready = "http://127.0.0.1:{{port}}/health"
 ready_timeout = "1m30s"
 env.DATABASE_URL = "{{db.url}}"
 env.JWT_KEY = "{{secrets.jwt_key}}"
+
+[[services.api.setup]]
+name = "install"
+run = "npm ci"
+inputs = ["package-lock.json"]
+
+[[services.api.setup]]
+name = "migrate"
+run = "migrate --port {{port}}"
 
 [services.site]
 path = "./site"

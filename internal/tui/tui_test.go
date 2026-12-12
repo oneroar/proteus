@@ -37,7 +37,7 @@ func (f *fakeController) Status() session.Snapshot {
 	return f.snap
 }
 
-func (f *fakeController) Start(_ context.Context, names []string) ([]session.StartResult, error) {
+func (f *fakeController) Start(_ context.Context, names []string, _ bool) ([]session.StartResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "start "+strings.Join(names, ","))
@@ -51,10 +51,14 @@ func (f *fakeController) Stop(_ context.Context, name string) error {
 	return f.err
 }
 
-func (f *fakeController) Restart(_ context.Context, name string) error {
+func (f *fakeController) Restart(_ context.Context, name string, forceSetup bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, "restart "+name)
+	call := "restart "
+	if forceSetup {
+		call = "restart+setup "
+	}
+	f.calls = append(f.calls, call+name)
 	return f.err
 }
 
@@ -169,6 +173,7 @@ func TestUpdateKeysCallController(t *testing.T) {
 		{"start web", []string{"down", "s"}, "start web", "started web; backend started as a dependency of web"},
 		{"stop backend", []string{"x"}, "stop backend", "backend stopped"},
 		{"restart web with k/j", []string{"j", "j", "k", "r"}, "restart web", "web restarted"},
+		{"restart backend with setup", []string{"R"}, "restart+setup backend", "backend restarted with setup"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -623,4 +628,14 @@ func TestViewGolden(t *testing.T) {
 			Done{Summary: "stack acme stopped"})
 		golden.RequireEqual(t, content(run(t, snap, msgs, false)))
 	})
+}
+
+func TestSettingUpRow(t *testing.T) {
+	m := newModel(t, &fakeController{snap: acme()}, 120, 30)
+
+	m = update(t, m, SessionEvent{Kind: session.StateChanged, Component: "web", State: "setting up"})
+
+	row := rowLine(t, m, "web")
+	assert.Contains(t, row, "◌")
+	assert.Contains(t, row, "setting up")
 }

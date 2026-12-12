@@ -22,7 +22,8 @@ type rawStack struct {
 	Stack    struct{ Name string } `toml:"stack"`
 	Profiles map[string]any        `toml:"profiles"`
 	Secrets  map[string]struct {
-		Generate string `toml:"generate"`
+		Generate string  `toml:"generate"`
+		Command  *string `toml:"command"`
 	} `toml:"secrets"`
 	Services map[string]rawService `toml:"services"`
 	Infra    map[string]rawInfra   `toml:"infra"`
@@ -41,6 +42,13 @@ type rawService struct {
 	Ready        string            `toml:"ready"`
 	ReadyTimeout *string           `toml:"ready_timeout"`
 	Env          map[string]string `toml:"env"`
+	Setup        []rawStep         `toml:"setup"`
+}
+
+type rawStep struct {
+	Name   string   `toml:"name"`
+	Run    string   `toml:"run"`
+	Inputs []string `toml:"inputs"`
 }
 
 type rawInfra struct {
@@ -141,7 +149,10 @@ func parse(path string) (Stack, []Problem, error) {
 	problems = append(problems, profileProblems...)
 
 	for name, sec := range raw.Secrets {
-		s.Secrets[name] = SecretSpec{Generate: sec.Generate}
+		if sec.Command != nil && *sec.Command == "" {
+			problems = append(problems, Problem{"secrets." + name + ".command", "must not be empty"})
+		}
+		s.Secrets[name] = SecretSpec{Generate: sec.Generate, Command: valueOr(sec.Command, "")}
 	}
 
 	for name, r := range raw.Services {
@@ -160,7 +171,7 @@ func parse(path string) (Stack, []Problem, error) {
 		s.Services[name] = Service{
 			Name: name, Path: resolveOptional(resolve, r.Path), Run: r.Run, Ready: r.Ready,
 			Port: r.Port, Needs: cloneSlice(r.Needs), ReadyTimeout: timeout,
-			Env: cloneMap(r.Env),
+			Env: cloneMap(r.Env), Setup: convertSteps(r.Setup),
 		}
 	}
 
@@ -182,6 +193,17 @@ func parse(path string) (Stack, []Problem, error) {
 	}
 
 	return s, problems, nil
+}
+
+func convertSteps(raw []rawStep) []SetupStep {
+	if len(raw) == 0 {
+		return nil
+	}
+	steps := make([]SetupStep, len(raw))
+	for i, r := range raw {
+		steps[i] = SetupStep{Name: r.Name, Run: r.Run, Inputs: cloneSlice(r.Inputs)}
+	}
+	return steps
 }
 
 // unknownKeys reports each undecoded key once: a key nested inside an unknown

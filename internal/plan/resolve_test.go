@@ -244,3 +244,66 @@ func TestResolveIsPure(t *testing.T) {
 		t.Error("mutating the resolution changed the plan")
 	}
 }
+
+func setupStack() stack.Stack {
+	s := acmeStack()
+	backend := s.Services["backend"]
+	backend.Setup = []stack.SetupStep{
+		{Name: "install", Run: "poetry install", Inputs: []string{"poetry.lock"}},
+		{Name: "migrate", Run: "manage.py migrate --database {{postgres.url}} --port {{port}}"},
+		{Name: "seed", Run: "seed --key {{secrets.jwt_signing_key}}"},
+	}
+	s.Services["backend"] = backend
+	return s
+}
+
+func TestResolveSetupSteps(t *testing.T) {
+	s := setupStack()
+	res := mustResolve(t, mustSelect(t, s, nil, nil), inputs)
+
+	got := service(t, res, "backend").Setup
+
+	want := []stack.SetupStep{
+		{Name: "install", Run: "poetry install", Inputs: []string{"poetry.lock"}},
+		{Name: "migrate", Run: "manage.py migrate --database postgres://acme:acme@127.0.0.1:5432/acme --port 8000"},
+		{Name: "seed", Run: "seed --key abc"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Setup = %#v, want %#v", got, want)
+	}
+	got[0].Inputs[0] = "mutated"
+	if s.Services["backend"].Setup[0].Inputs[0] != "poetry.lock" {
+		t.Fatal("resolved Inputs share memory with the stack")
+	}
+	if web := service(t, res, "web").Setup; web != nil {
+		t.Fatalf("web Setup = %#v, want nil", web)
+	}
+}
+
+func TestResolveExternalHasNoSetup(t *testing.T) {
+	res := mustResolve(t, mustSelect(t, setupStack(), []string{"web"}, []string{"backend"}), inputs)
+
+	if got := service(t, res, "backend").Setup; got != nil {
+		t.Fatalf("external Setup = %#v, want nil", got)
+	}
+}
+
+func TestResolveSetupMissingSecret(t *testing.T) {
+	_, err := Resolve(mustSelect(t, setupStack(), nil, nil), Inputs{Secrets: map[string]string{}})
+
+	want := `services.backend.env.JWT_SIGNING_KEY: secrets.jwt_signing_key: secret "jwt_signing_key" has no value`
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %s", err, want)
+	}
+
+	s := setupStack()
+	backend := s.Services["backend"]
+	delete(backend.Env, "JWT_SIGNING_KEY")
+	s.Services["backend"] = backend
+	_, err = Resolve(mustSelect(t, s, nil, nil), Inputs{Secrets: map[string]string{}})
+
+	want = `services.backend.setup[2].run: secrets.jwt_signing_key: secret "jwt_signing_key" has no value`
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %s", err, want)
+	}
+}

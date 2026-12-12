@@ -3,12 +3,16 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	"github.com/oneroar/proteus/internal/plan"
+	"github.com/oneroar/proteus/internal/secrets"
+	"github.com/oneroar/proteus/internal/setup"
+	"github.com/oneroar/proteus/internal/state"
 )
 
 // secretMask stands in for every secret value in a plan, so the plan can be
@@ -38,10 +42,14 @@ func newPlanCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				return writeJSON(cmd.OutOrStdout(), planJSON(p, res))
+			steps, err := setupPreview(p)
+			if err != nil {
+				return err
 			}
-			writePlan(cmd.OutOrStdout(), p, res)
+			if asJSON {
+				return writeJSON(cmd.OutOrStdout(), planJSON(p, res, steps))
+			}
+			writePlan(cmd.OutOrStdout(), p, res, steps)
 			return nil
 		},
 	}
@@ -50,7 +58,7 @@ func newPlanCmd() *cobra.Command {
 	return cmd
 }
 
-func writePlan(w io.Writer, p plan.Plan, res plan.Resolution) {
+func writePlan(w io.Writer, p plan.Plan, res plan.Resolution, steps map[string][]setup.Decision) {
 	var started, external, absent []string
 	for _, name := range p.Order {
 		if p.States[name] == plan.External {
@@ -81,7 +89,91 @@ func writePlan(w io.Writer, p plan.Plan, res plan.Resolution) {
 		for _, k := range sortedKeys(svc.Env) {
 			fmt.Fprintf(w, "  %s=%s\n", k, svc.Env[k])
 		}
+		writeSteps(w, steps[svc.Name])
 	}
+}
+
+func writeSteps(w io.Writer, decisions []setup.Decision) {
+	if len(decisions) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "  setup:")
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, d := range decisions {
+		fmt.Fprintf(tw, "    %s\t%s (%s)\n", d.Step, action(d), d.Reason)
+	}
+	_ = tw.Flush()
+}
+
+func action(d setup.Decision) string {
+	if d.Run {
+		return "run"
+	}
+	return "skip"
+}
+
+// unfetchedMark stands in for a secret that is neither in the shell nor in
+// .proteus.env, so the preview can tell which steps depend on one.
+const unfetchedMark = "\x00unfetched:"
+
+// setupPreview says what `up` would do with each setup step of the services
+// p starts. Fingerprints need the real environment, so secrets are read from
+// the shell and .proteus.env, never fetched or generated; a step whose
+// service depends on a secret not there yet would run.
+func setupPreview(p plan.Plan) (map[string][]setup.Decision, error) {
+	refs := plan.SecretRefs(p)
+	values, err := secrets.ForStack(p.Stack, os.Environ()).Known(refs)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range refs {
+		if _, ok := values[name]; !ok {
+			values[name] = unfetchedMark + name + "\x00"
+		}
+	}
+	res, err := plan.Resolve(p, plan.Inputs{Secrets: values, Environ: environMap()})
+	if err != nil {
+		return nil, err
+	}
+	store := setup.Store{Dir: state.For(p.Stack).SetupDir()}
+	out := map[string][]setup.Decision{}
+	for _, svc := range res.Services {
+		if len(svc.Setup) == 0 {
+			continue
+		}
+		decisions, err := setup.Preview(setup.Spec{Service: svc.Name, Dir: svc.Dir, Env: svc.Env, Steps: svc.Setup}, store)
+		if err != nil {
+			return nil, err
+		}
+		if name := unfetchedIn(svc); name != "" {
+			for i, d := range decisions {
+				if d.Reason != setup.ReasonNoInputs {
+					decisions[i] = setup.Decision{Step: d.Step, Run: true, Reason: "secret " + name + " not fetched yet"}
+				}
+			}
+		}
+		out[svc.Name] = decisions
+	}
+	return out, nil
+}
+
+// unfetchedIn names the first unfetched secret the service's fingerprint
+// would include, or "".
+func unfetchedIn(svc plan.ResolvedService) string {
+	values := make([]string, 0, len(svc.Env)+len(svc.Setup))
+	for _, k := range sortedKeys(svc.Env) {
+		values = append(values, svc.Env[k])
+	}
+	for _, step := range svc.Setup {
+		values = append(values, step.Run)
+	}
+	for _, v := range values {
+		if _, rest, ok := strings.Cut(v, unfetchedMark); ok {
+			name, _, _ := strings.Cut(rest, "\x00")
+			return name
+		}
+	}
+	return ""
 }
 
 // writeProfiles says which profile the selection came from, then lists every

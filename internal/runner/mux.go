@@ -111,11 +111,12 @@ func (m *Mux) nameWidth() int {
 }
 
 // Writer returns the stream for one component. Its output goes to the mux
-// delivered to the sink and, raw, to <logDir>/<name>.log. Close
-// flushes a trailing partial line and waits until everything queued is written.
-func (m *Mux) Writer(name string) io.WriteCloser {
+// delivered to the sink and, raw, to <logDir>/<name>.log, each line preceded
+// by prefix ("" for none). Close flushes a trailing partial line and waits
+// until everything queued is written.
+func (m *Mux) Writer(name, prefix string) io.WriteCloser {
 	m.register(name)
-	w := &lineWriter{mux: m, name: name, lines: make(chan string, queueLines), done: make(chan struct{})}
+	w := &lineWriter{mux: m, name: name, prefix: prefix, lines: make(chan string, queueLines), done: make(chan struct{})}
 	if m.logDir != "" {
 		f, err := openLog(m.logDir, name)
 		if err != nil {
@@ -178,10 +179,11 @@ func openLog(dir, name string) (*os.File, error) {
 // file and queues it for its drain goroutine without ever blocking the caller
 // on out.
 type lineWriter struct {
-	mux   *Mux
-	name  string
-	lines chan string
-	done  chan struct{}
+	mux    *Mux
+	name   string
+	prefix string
+	lines  chan string
+	done   chan struct{}
 
 	mu      sync.Mutex
 	file    *os.File // nil once a write to it has failed
@@ -218,6 +220,7 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 // enqueue logs one line and queues it, first reporting any lines dropped since
 // the queue last had room. It must be called with w.mu held.
 func (w *lineWriter) enqueue(line string) {
+	line = w.prefix + line
 	w.mux.record(w.name, line)
 	w.log(line)
 	if w.dropped > 0 {
@@ -273,12 +276,13 @@ func (w *lineWriter) Close() error {
 	w.closed = true
 	var rest []string
 	if len(w.buf) > 0 {
-		w.mux.record(w.name, string(w.buf))
-		w.log(string(w.buf))
+		last := w.prefix + string(w.buf)
+		w.mux.record(w.name, last)
+		w.log(last)
 		if w.dropped > 0 {
 			rest = append(rest, droppedMarker(w.dropped))
 		}
-		rest = append(rest, string(w.buf))
+		rest = append(rest, last)
 	} else if w.dropped > 0 {
 		rest = append(rest, droppedMarker(w.dropped))
 	}

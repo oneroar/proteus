@@ -39,6 +39,11 @@ func walkSchema(node map[string]any, prefix string, out map[string]bool) {
 			}
 		}
 	}
+	if items, ok := node["items"].(map[string]any); ok && items["properties"] != nil {
+		path := joinPath(prefix, "[]")
+		out[path] = true
+		walkSchema(items, path, out)
+	}
 	if ap, ok := node["additionalProperties"].(map[string]any); ok && ap["properties"] != nil {
 		path := joinPath(prefix, "*")
 		out[path] = true
@@ -63,6 +68,12 @@ func walkType(t reflect.Type, prefix string, out map[string]bool) {
 			path := joinPath(prefix, key)
 			out[path] = true
 			walkType(f.Type, path, out)
+		}
+	case reflect.Slice:
+		if elem := t.Elem(); elem.Kind() == reflect.Struct {
+			path := joinPath(prefix, "[]")
+			out[path] = true
+			walkType(elem, path, out)
 		}
 	case reflect.Map:
 		if elem := t.Elem(); elem.Kind() == reflect.Struct {

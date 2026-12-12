@@ -229,3 +229,70 @@ run = "x"
 func TestComposeProjectIsNamespaced(t *testing.T) {
 	assert.Equal(t, "proteus-acme", Stack{Name: "acme"}.ComposeProject())
 }
+
+func TestParseSetupSteps(t *testing.T) {
+	path := writeStack(t, t.TempDir(), `
+[stack]
+name = "x"
+
+[services.backend]
+path = "."
+run = "serve"
+
+[[services.backend.setup]]
+name = "install"
+run = "poetry install"
+inputs = ["poetry.lock", "pyproject.toml"]
+
+[[services.backend.setup]]
+name = "migrate"
+run = "manage.py migrate"
+`)
+
+	s, err := Parse(path)
+
+	require.NoError(t, err)
+	assert.Equal(t, []SetupStep{
+		{Name: "install", Run: "poetry install", Inputs: []string{"poetry.lock", "pyproject.toml"}},
+		{Name: "migrate", Run: "manage.py migrate"},
+	}, s.Services["backend"].Setup)
+}
+
+func TestParseSecretShapes(t *testing.T) {
+	path := writeStack(t, t.TempDir(), `
+[stack]
+name = "x"
+
+[secrets]
+gen = { generate = "hex32" }
+cmd = { command = "gh auth token" }
+manual = {}
+`)
+
+	s, err := Parse(path)
+
+	require.NoError(t, err)
+	assert.Equal(t, SecretSpec{Generate: "hex32"}, s.Secrets["gen"])
+	assert.Equal(t, SecretSpec{Command: "gh auth token"}, s.Secrets["cmd"])
+	assert.Equal(t, SecretSpec{}, s.Secrets["manual"])
+}
+
+func TestParseUnknownSetupKey(t *testing.T) {
+	path := writeStack(t, t.TempDir(), `
+[stack]
+name = "x"
+
+[services.backend]
+path = "."
+run = "serve"
+
+[[services.backend.setup]]
+name = "install"
+run = "x"
+timeout = "5m"
+`)
+
+	_, err := Parse(path)
+
+	assert.Equal(t, []Problem{{Path: "services.backend.setup.timeout", Message: "unknown key"}}, problemsOf(t, err))
+}

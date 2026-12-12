@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/oneroar/proteus/internal/secrets"
 	"github.com/oneroar/proteus/internal/stack"
 )
 
@@ -48,7 +49,7 @@ func newInitCmd() *cobra.Command {
 }
 
 // initStack writes the starter stack file into dir and, when dir has a
-// .gitignore that lacks it, adds the state directory to it.
+// .gitignore, adds the state directory and .proteus.env to it.
 func initStack(dir, name string) error {
 	path := filepath.Join(dir, stack.FileName)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -65,6 +66,9 @@ func initStack(dir, name string) error {
 	return ignoreState(filepath.Join(dir, ".gitignore"))
 }
 
+// ignoreState adds the state directory and the developer's secrets file to
+// the .gitignore at path, each unless it is already listed. Without a
+// .gitignore it does nothing.
 func ignoreState(path string) error {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -73,20 +77,28 @@ func ignoreState(path string) error {
 	if err != nil {
 		return err
 	}
+	listed := map[string]bool{}
 	for _, line := range strings.Split(string(data), "\n") {
-		if strings.TrimSpace(line) == stateIgnore {
-			return nil
+		listed[strings.TrimSpace(line)] = true
+	}
+	var entry strings.Builder
+	for _, name := range []string{stateIgnore, secrets.FileName} {
+		if !listed[name] {
+			entry.WriteString(name + "\n")
 		}
 	}
-	entry := stateIgnore + "\n"
+	if entry.Len() == 0 {
+		return nil
+	}
+	add := entry.String()
 	if len(data) > 0 && !strings.HasSuffix(string(data), "\n") {
-		entry = "\n" + entry
+		add = "\n" + add
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return err
 	}
-	_, werr := f.WriteString(entry)
+	_, werr := f.WriteString(add)
 	return errors.Join(werr, f.Close())
 }
 

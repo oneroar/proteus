@@ -1,5 +1,6 @@
 // Command api is the example backend: it checks Postgres is reachable and,
-// when GREETER_URL is set, creates a greeting in the mocked Greeter API.
+// when GREETER_URL is set, creates a greeting in the mocked Greeter API. Run
+// with -migrate, it stands in for a migration: it reaches Postgres and exits.
 package main
 
 import (
@@ -16,6 +17,13 @@ import (
 
 func main() {
 	dbURL, greeterURL := os.Getenv("DATABASE_URL"), os.Getenv("GREETER_URL")
+	if len(os.Args) > 1 && os.Args[1] == "-migrate" {
+		if err := dialDatabase(dbURL); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("migrated")
+		return
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") })
 	mux.HandleFunc("/hello", func(w http.ResponseWriter, _ *http.Request) {

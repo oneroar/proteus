@@ -17,11 +17,13 @@ import (
 )
 
 const (
-	kindService = "service"
-	kindInfra   = "infra"
-	kindMock    = "mock"
-	stateAbsent = "absent"
-	proteusName = "proteus"
+	kindService    = "service"
+	kindInfra      = "infra"
+	kindMock       = "mock"
+	stateAbsent    = "absent"
+	stateStarting  = "starting"
+	stateSettingUp = "setting up"
+	proteusName    = "proteus"
 )
 
 // statusRow is one component of the status table. Port and PID are 0 when the

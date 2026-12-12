@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/oneroar/proteus/internal/stack"
 	"github.com/oneroar/proteus/internal/tmpl"
 )
 
@@ -27,6 +28,7 @@ type ResolvedService struct {
 	ReadyTimeout              time.Duration
 	Env                       map[string]string // stack-declared env only, resolved
 	External                  bool
+	Setup                     []stack.SetupStep // runs rendered; nil for External services, which skip setup
 }
 
 // ResolvedInfra is an infra entry with every template rendered.
@@ -96,6 +98,13 @@ func Resolve(p Plan, in Inputs) (Resolution, error) {
 		if err != nil {
 			return Resolution{}, err
 		}
+		external := p.States[name] == External
+		var setup []stack.SetupStep
+		if !external {
+			if setup, err = r.renderSetup(path, svc.Setup, lookup); err != nil {
+				return Resolution{}, err
+			}
+		}
 		res.Services = append(res.Services, ResolvedService{
 			Name:         name,
 			Dir:          svc.Path,
@@ -104,7 +113,8 @@ func Resolve(p Plan, in Inputs) (Resolution, error) {
 			Port:         svc.Port,
 			ReadyTimeout: svc.ReadyTimeout,
 			Env:          env,
-			External:     p.States[name] == External,
+			External:     external,
+			Setup:        setup,
 		})
 	}
 	return res, nil
@@ -200,6 +210,22 @@ func (r resolver) render(path, value string, lookup func(tmpl.Ref) (string, erro
 	out, err := tmpl.Render(value, lookup)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", path, err)
+	}
+	return out, nil
+}
+
+// renderSetup renders each step's run, in declaration order.
+func (r resolver) renderSetup(path string, steps []stack.SetupStep, lookup func(tmpl.Ref) (string, error)) ([]stack.SetupStep, error) {
+	if len(steps) == 0 {
+		return nil, nil
+	}
+	out := make([]stack.SetupStep, len(steps))
+	for i, step := range steps {
+		run, err := r.render(fmt.Sprintf("%s.setup[%d].run", path, i), step.Run, lookup)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = stack.SetupStep{Name: step.Name, Run: run, Inputs: slices.Clone(step.Inputs)}
 	}
 	return out, nil
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/oneroar/proteus/internal/plan"
 	"github.com/oneroar/proteus/internal/schema"
 	"github.com/oneroar/proteus/internal/session"
+	"github.com/oneroar/proteus/internal/setup"
 	"github.com/oneroar/proteus/internal/stack"
 	"github.com/oneroar/proteus/internal/state"
 	"github.com/oneroar/proteus/internal/tui"
@@ -111,9 +112,34 @@ func TestEnvDefaultsToExternal(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	assert.True(t, sortedStrings(lines), "lines are sorted by key: %v", lines)
 
-	secrets, err := os.ReadFile(filepath.Join(dir, ".proteus", "demo", "secrets.json"))
+	secrets, err := os.ReadFile(filepath.Join(dir, ".proteus.env"))
 	require.NoError(t, err)
-	assert.Contains(t, string(secrets), "token")
+	assert.Contains(t, string(secrets), "token=")
+}
+
+func TestEnvRunsSecretCommandOnce(t *testing.T) {
+	dir := writeDemo(t, `[stack]
+name = "demo"
+
+[secrets]
+tok = { command = "echo run >> runs; echo tok-value" }
+
+[services.api]
+path = "."
+run = "serve"
+env.TOKEN = "{{secrets.tok}}"
+`)
+
+	first, _, err := run(t, dir, "env", "api")
+	require.NoError(t, err)
+	second, _, err := run(t, dir, "env", "api")
+	require.NoError(t, err)
+
+	assert.Equal(t, "export TOKEN='tok-value'\n", first)
+	assert.Equal(t, first, second)
+	runs, err := os.ReadFile(filepath.Join(dir, "runs"))
+	require.NoError(t, err)
+	assert.Equal(t, "run\n", string(runs))
 }
 
 func sortedStrings(s []string) bool {
@@ -139,7 +165,7 @@ func TestPlanMasksSecrets(t *testing.T) {
 	assert.Contains(t, out, "Infra: postgres\n")
 	assert.Contains(t, out, "backend: serve --token ***\n")
 	assert.Contains(t, out, "  TOKEN=***\n")
-	assert.NoFileExists(t, filepath.Join(dir, ".proteus", "demo", "secrets.json"))
+	assert.NoFileExists(t, filepath.Join(dir, ".proteus.env"))
 }
 
 func TestPlanShowsExternalAndAbsent(t *testing.T) {
@@ -162,7 +188,7 @@ func TestInitWritesStarterAndGitignore(t *testing.T) {
 	assert.Contains(t, string(written), `name = "my-project"`)
 	ignore, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
 	require.NoError(t, err)
-	assert.Equal(t, "node_modules\n.proteus/\n", string(ignore))
+	assert.Equal(t, "node_modules\n.proteus/\n.proteus.env\n", string(ignore))
 
 	_, errOut, err := run(t, dir, "check")
 	require.Error(t, err)
@@ -173,7 +199,7 @@ func TestInitWritesStarterAndGitignore(t *testing.T) {
 	_, _, err = run(t, dir, "init")
 	require.Error(t, err)
 	ignore, _ = os.ReadFile(filepath.Join(dir, ".gitignore"))
-	assert.Equal(t, "node_modules\n.proteus/\n", string(ignore), ".proteus/ is added once")
+	assert.Equal(t, "node_modules\n.proteus/\n.proteus.env\n", string(ignore), "each entry is added once")
 }
 
 func TestInitWritesSchemaDirective(t *testing.T) {
@@ -801,11 +827,11 @@ func (f fakeController) Status() session.Snapshot {
 	}
 	return session.Snapshot{Stack: "demo", Components: []session.Component{{Name: "api", Kind: "service", State: state}}}
 }
-func (fakeController) Start(context.Context, []string) ([]session.StartResult, error) {
+func (fakeController) Start(context.Context, []string, bool) ([]session.StartResult, error) {
 	return nil, nil
 }
-func (fakeController) Stop(context.Context, string) error    { return nil }
-func (fakeController) Restart(context.Context, string) error { return nil }
+func (fakeController) Stop(context.Context, string) error          { return nil }
+func (fakeController) Restart(context.Context, string, bool) error { return nil }
 
 func press(s tea.Model, key string) (tea.Model, tea.Cmd) {
 	return s.Update(tea.KeyPressMsg{Code: rune(key[0]), Text: key})
@@ -1271,4 +1297,303 @@ func TestTextOutputUnchanged(t *testing.T) {
 		"  API=http://127.0.0.1:8000",
 		"",
 	}, "\n"), out)
+}
+
+const volumelessStack = `[stack]
+name = "demo"
+
+[services.api]
+path = "."
+run = "serve"
+needs = ["db"]
+
+[[services.api.setup]]
+name = "migrate"
+run = "migrate"
+inputs = ["migrations/*.sql"]
+
+[infra.db]
+image = "postgres:17"
+`
+
+func TestCheckPrintsWarnings(t *testing.T) {
+	dir := writeDemo(t, volumelessStack)
+
+	out, errOut, err := run(t, dir, "check")
+
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(out, "ok: "))
+	assert.Equal(t, `warning: services.api.setup[0].inputs: db has no volumes, so its data is lost on every exit; if "migrate" writes to it, drop its inputs so it runs on every start`+"\n", errOut)
+}
+
+func TestCheckJSONWarnings(t *testing.T) {
+	dir := writeDemo(t, volumelessStack)
+
+	out, _, err := run(t, dir, "check", "--json")
+
+	require.NoError(t, err)
+	var v CheckView
+	require.NoError(t, json.Unmarshal([]byte(out), &v))
+	assert.True(t, v.OK)
+	assert.Equal(t, []ProblemView{{
+		Path:    "services.api.setup[0].inputs",
+		Message: `db has no volumes, so its data is lost on every exit; if "migrate" writes to it, drop its inputs so it runs on every start`,
+	}}, v.Warnings)
+}
+
+func TestCheckJSONWarningsAlwaysPresent(t *testing.T) {
+	out, _, err := run(t, writeDemo(t, demoStack), "check", "--json")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, `"warnings": []`)
+}
+
+const manualSecretStack = `[stack]
+name = "demo"
+
+[secrets]
+pypi = {}
+unused = {}
+generated = { generate = "hex32" }
+
+[services.api]
+path = "."
+run = "serve"
+env.PYPI = "{{secrets.pypi}}"
+env.GEN = "{{secrets.generated}}"
+`
+
+func TestCheckWarnsOnUnsetManualSecret(t *testing.T) {
+	dir := writeDemo(t, manualSecretStack)
+
+	_, errOut, err := run(t, dir, "check")
+
+	require.NoError(t, err)
+	resolved, _ := filepath.EvalSymlinks(dir)
+	errOut = strings.Replace(errOut, dir, resolved, 1)
+	assert.Equal(t, "warning: secrets.pypi: not set in the shell or "+filepath.Join(resolved, ".proteus.env")+"\n", errOut)
+}
+
+func TestCheckQuietWhenManualSecretSet(t *testing.T) {
+	dir := writeDemo(t, manualSecretStack)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".proteus.env"), []byte("pypi=x\n"), 0o600))
+
+	_, errOut, err := run(t, dir, "check")
+
+	require.NoError(t, err)
+	assert.Empty(t, errOut)
+}
+
+func TestEnvFetchesOnlyTheServicesSecrets(t *testing.T) {
+	dir := writeDemo(t, `[stack]
+name = "demo"
+
+[secrets]
+mine = { command = "echo m" }
+theirs = { command = "touch theirs-ran; echo t" }
+
+[services.api]
+path = "."
+run = "serve"
+env.MINE = "{{secrets.mine}}"
+
+[services.other]
+path = "."
+run = "other"
+env.THEIRS = "{{secrets.theirs}}"
+
+[profiles]
+api = ["api"]
+default = "api"
+`)
+
+	out, _, err := run(t, dir, "env", "api")
+
+	require.NoError(t, err)
+	assert.Equal(t, "export MINE='m'\n", out)
+	assert.NoFileExists(t, filepath.Join(dir, "theirs-ran"))
+}
+
+func TestUpSetupFlag(t *testing.T) {
+	var gotOpts session.UpOptions
+	t.Cleanup(swap(&upFunc, func(_ context.Context, _ string, o session.UpOptions, _ session.Deps) error {
+		gotOpts = o
+		return nil
+	}))
+
+	_, _, err := run(t, writeDemo(t, demoStack), "up", "--setup", "--no-tui")
+
+	require.NoError(t, err)
+	assert.True(t, gotOpts.ForceSetup)
+}
+
+func TestUpSetupAgainstRunningStack(t *testing.T) {
+	dir := writeDemo(t, demoStack)
+	holdLock(t, dir)
+	var got session.Request
+	fakeLiveSession(t, []session.StartResult{{Service: "web", Outcome: "started"}}, &got)
+
+	_, _, err := run(t, dir, "up", "web", "--setup")
+
+	require.NoError(t, err)
+	assert.Equal(t, session.Request{Cmd: "start", Services: []string{"web"}, Setup: true}, got)
+}
+
+func TestUpDetachPassesSetup(t *testing.T) {
+	dir := writeDemo(t, demoStack)
+	cmd, _ := fakeSupervisor(t, nil)
+	statusSequence(t, map[string]string{"backend": "ready", "web": "ready"})
+
+	_, _, err := run(t, dir, "up", "-d", "--setup")
+
+	require.NoError(t, err)
+	assert.Contains(t, (*cmd).Args, "--setup")
+}
+
+func TestRestartSetupFlag(t *testing.T) {
+	var got session.Request
+	t.Cleanup(swap(&callFunc, func(_ string, req session.Request) (session.Reply, error) {
+		got = req
+		return session.Reply{}, nil
+	}))
+
+	_, _, err := run(t, writeDemo(t, demoStack), "restart", "web", "--setup")
+
+	require.NoError(t, err)
+	assert.Equal(t, session.Request{Cmd: "restart", Service: "web", Setup: true}, got)
+}
+
+const setupPlanStack = `[stack]
+name = "demo"
+
+[secrets]
+tok = {}
+
+[services.api]
+path = "."
+run = "serve"
+env.MODE = "dev"
+
+[[services.api.setup]]
+name = "install"
+run = "npm ci"
+inputs = ["package-lock.json"]
+
+[[services.api.setup]]
+name = "seed"
+run = "seed"
+
+[services.web]
+path = "."
+run = "web"
+env.TOKEN = "{{secrets.tok}}"
+
+[[services.web.setup]]
+name = "build"
+run = "build"
+inputs = ["src/*"]
+`
+
+func TestPlanShowsSetupSteps(t *testing.T) {
+	dir := writeDemo(t, setupPlanStack)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte("{}"), 0o644))
+
+	out, _, err := run(t, dir, "plan")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "api: serve\n  MODE=dev\n  setup:\n    install  run (never run)\n    seed     run (no inputs)\n")
+	assert.Contains(t, out, "  setup:\n    build  run (secret tok not fetched yet)\n")
+}
+
+func TestPlanSkipsUnchangedSetupStep(t *testing.T) {
+	dir := writeDemo(t, setupPlanStack)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte("{}"), 0o644))
+	resolved, _ := filepath.EvalSymlinks(dir)
+	step := stack.SetupStep{Name: "install", Run: "npm ci", Inputs: []string{"package-lock.json"}}
+	fp, err := setup.Fingerprint(setup.Spec{Dir: resolved, Env: map[string]string{"MODE": "dev"}}, step)
+	require.NoError(t, err)
+	store := setup.Store{Dir: filepath.Join(dir, ".proteus", "demo", "setup")}
+	require.NoError(t, store.Save("api", "install", fp))
+
+	out, _, err := run(t, dir, "plan")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "    install  skip (unchanged)\n")
+}
+
+func TestPlanJSONSetupSteps(t *testing.T) {
+	dir := writeDemo(t, setupPlanStack)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".proteus.env"), []byte("tok=x\n"), 0o600))
+
+	out, _, err := run(t, dir, "plan", "--json")
+
+	require.NoError(t, err)
+	var v PlanView
+	require.NoError(t, json.Unmarshal([]byte(out), &v))
+	byName := map[string]PlanServiceView{}
+	for _, s := range v.Services {
+		byName[s.Name] = s
+	}
+	assert.Equal(t, []PlanStepView{
+		{Name: "install", Run: "npm ci", Inputs: []string{"package-lock.json"}, Action: "run", Reason: "never run"},
+		{Name: "seed", Run: "seed", Inputs: []string{}, Action: "run", Reason: "no inputs"},
+	}, byName["api"].Setup)
+	assert.Equal(t, []PlanStepView{
+		{Name: "build", Run: "build", Inputs: []string{"src/*"}, Action: "run", Reason: "never run"},
+	}, byName["web"].Setup, "a secret in .proteus.env counts as fetched")
+}
+
+func TestPlanJSONSetupAlwaysPresent(t *testing.T) {
+	out, _, err := run(t, writeDemo(t, demoStack), "plan", "--json")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, `"setup": []`)
+}
+
+func TestInitAddsOnlyMissingIgnores(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".proteus/\n"), 0o644))
+
+	_, _, err := run(t, dir, "init")
+
+	require.NoError(t, err)
+	ignore, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	require.NoError(t, err)
+	assert.Equal(t, ".proteus/\n.proteus.env\n", string(ignore))
+}
+
+func TestStartupDoneWaitsForSetup(t *testing.T) {
+	p := plan.Plan{States: map[string]plan.State{"api": plan.Selected}}
+
+	done := startupDone(p, false)
+
+	assert.False(t, done(session.Reply{Services: map[string]string{"api": "setting up"}}))
+	assert.True(t, done(session.Reply{Services: map[string]string{"api": "ready"}}))
+}
+
+func TestAwaitStartupDoesNotCountSetupTime(t *testing.T) {
+	t.Cleanup(swap(&detachPoll, 5*time.Millisecond))
+	start := time.Now()
+	t.Cleanup(swap(&callFunc, func(string, session.Request) (session.Reply, error) {
+		if time.Since(start) < 150*time.Millisecond {
+			return session.Reply{Services: map[string]string{"api": "setting up"}}, nil
+		}
+		return session.Reply{Services: map[string]string{"api": "ready"}}, nil
+	}))
+	p := plan.Plan{States: map[string]plan.State{"api": plan.Selected}}
+
+	_, outcome := awaitStartup(context.Background(), "sock", make(chan struct{}), startupDone(p, false), 50*time.Millisecond)
+
+	assert.Equal(t, startupReady, outcome, "a long setup step must not make up -d report it as slow")
+}
+
+func TestCheckWarnsWhenSecretsFileNotIgnored(t *testing.T) {
+	dir := writeDemo(t, demoStack)
+	require.NoError(t, exec.Command("git", "-C", dir, "init", "-q").Run())
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".proteus.env"), []byte("token=x\n"), 0o600))
+
+	_, errOut, err := run(t, dir, "check")
+
+	require.NoError(t, err)
+	assert.Contains(t, errOut, "warning: .proteus.env: holds your secrets but git does not ignore it; add it to .gitignore\n")
 }

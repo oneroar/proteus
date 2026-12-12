@@ -73,9 +73,10 @@ type Event struct {
 // never waits.
 type Controller interface {
 	Status() Snapshot
-	Start(ctx context.Context, names []string) ([]StartResult, error)
+	// Start and Restart run setup steps even when unchanged with forceSetup.
+	Start(ctx context.Context, names []string, forceSetup bool) ([]StartResult, error)
 	Stop(ctx context.Context, name string) error
-	Restart(ctx context.Context, name string) error
+	Restart(ctx context.Context, name string, forceSetup bool) error
 }
 
 // current is the plan the session runs and its resolution. It is replaced
@@ -242,8 +243,8 @@ func (s *session) Stop(ctx context.Context, name string) error {
 // Restart stops a host service, if it still runs, and starts it again,
 // returning once it is ready. Its env is resolved against the current plan,
 // so it picks up the URLs of services started since it last started.
-func (s *session) Restart(ctx context.Context, name string) error {
-	return s.submit(ctx, func(ctx context.Context) error { return s.restart(ctx, name) })
+func (s *session) Restart(ctx context.Context, name string, forceSetup bool) error {
+	return s.submit(ctx, func(ctx context.Context) error { return s.restart(ctx, name, forceSetup) })
 }
 
 func (s *session) stop(name string) error {
@@ -271,7 +272,13 @@ func (s *session) stop(name string) error {
 	return err
 }
 
-func (s *session) restart(ctx context.Context, name string) error {
+func (s *session) restart(ctx context.Context, name string, forceSetup bool) error {
+	if err := s.refreshSecrets(ctx, s.cur.plan); err != nil {
+		return fmt.Errorf("%s failed to start: %w", name, err)
+	}
+	if err := s.replacePlan(s.cur.plan); err != nil {
+		return err
+	}
 	svc, ok := s.resolved(name)
 	if !ok {
 		return fmt.Errorf("%s is not running", name)
@@ -294,7 +301,7 @@ func (s *session) restart(ctx context.Context, name string) error {
 	if hp != nil {
 		stopProc(hp, s.opts.StopGrace)
 	}
-	if err := s.bringUp(ctx, svc); err != nil {
+	if err := s.bringUp(ctx, svc, forceSetup); err != nil {
 		s.setStatus(name, statusAbsent)
 		return fmt.Errorf("%s failed to start: %w", name, err)
 	}

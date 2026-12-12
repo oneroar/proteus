@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -141,43 +140,6 @@ func TestAlive(t *testing.T) {
 	}
 }
 
-func TestSecretsStable(t *testing.T) {
-	d := Dir{Root: filepath.Join(t.TempDir(), "state")}
-	specs := map[string]stack.SecretSpec{"jwt": {Generate: "hex32"}}
-	first, err := d.Secrets(specs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(first["jwt"]) {
-		t.Fatalf("jwt = %q, want 64 hex chars", first["jwt"])
-	}
-	second, err := d.Secrets(specs)
-	if err != nil || second["jwt"] != first["jwt"] {
-		t.Fatalf("second = %v err=%v, want stable value", second, err)
-	}
-	info, err := os.Stat(filepath.Join(d.Root, "secrets.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
-	}
-
-	specs["api"] = stack.SecretSpec{Generate: "hex32"}
-	third, err := d.Secrets(specs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if third["jwt"] != first["jwt"] || third["api"] == "" || third["api"] == third["jwt"] {
-		t.Fatalf("third = %v", third)
-	}
-	delete(specs, "jwt")
-	fourth, err := d.Secrets(specs)
-	if err != nil || len(fourth) != 1 || fourth["api"] != third["api"] {
-		t.Fatalf("fourth = %v err=%v", fourth, err)
-	}
-}
-
 func TestSocketPathShort(t *testing.T) {
 	if n := len(Dir{Root: strings.Repeat("x", 300)}.Socket()); n >= 104 {
 		t.Fatalf("socket path length = %d, want < 104", n)
@@ -203,5 +165,16 @@ func TestBootTime(t *testing.T) {
 	}
 	if !boot.Before(time.Now()) || boot.Before(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("implausible boot time %v", boot)
+	}
+}
+
+func TestSetupDirAndLegacySecretsFile(t *testing.T) {
+	d := Dir{Root: "/s/.proteus/demo"}
+
+	if got := d.SetupDir(); got != "/s/.proteus/demo/setup" {
+		t.Errorf("SetupDir() = %q", got)
+	}
+	if got := d.LegacySecretsFile(); got != "/s/.proteus/demo/secrets.json" {
+		t.Errorf("LegacySecretsFile() = %q", got)
 	}
 }

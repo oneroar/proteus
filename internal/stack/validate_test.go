@@ -82,6 +82,17 @@ func TestValidateRules(t *testing.T) {
 		{"unknown backend", "[mocks.m]\nbackend = \"cloud\"\nspec = \"s.yaml\"\n", Problem{"mocks.m.backend", `must be "local"`}},
 		{"profile member not a service", "[infra.db]\nimage = \"x\"\n[profiles]\nfull = [\"db\"]\n", Problem{"profiles.full", `unknown service "db"`}},
 		{"unknown default profile", "[profiles]\ndefault = \"nope\"\n", Problem{"profiles.default", `unknown profile "nope"`}},
+		{"step missing name", svc + "[[services.api.setup]]\nrun = \"x\"\n", Problem{"services.api.setup[0].name", "required"}},
+		{"step bad name", svc + "[[services.api.setup]]\nname = \"Install!\"\nrun = \"x\"\n", Problem{"services.api.setup[0].name", "must match [a-z0-9][a-z0-9_-]*"}},
+		{"step duplicate name", svc + "[[services.api.setup]]\nname = \"install\"\nrun = \"x\"\n[[services.api.setup]]\nname = \"install\"\nrun = \"y\"\n", Problem{"services.api.setup[1].name", `name "install" is already used by setup[0]`}},
+		{"step missing run", svc + "[[services.api.setup]]\nname = \"install\"\n", Problem{"services.api.setup[0].run", "required"}},
+		{"step unknown reference", svc + "[[services.api.setup]]\nname = \"install\"\nrun = \"{{nope.url}}\"\n", Problem{"services.api.setup[0].run", "unknown reference {{nope.url}}"}},
+		{"step bare port without port", svc + "[[services.api.setup]]\nname = \"install\"\nrun = \"x {{port}}\"\n", Problem{"services.api.setup[0].run", "unknown reference {{port}}"}},
+		{"step absolute input", svc + "[[services.api.setup]]\nname = \"install\"\nrun = \"x\"\ninputs = [\"/abs/*.py\"]\n", Problem{"services.api.setup[0].inputs[0]", "must be relative to the service path"}},
+		{"step invalid glob", svc + "[[services.api.setup]]\nname = \"install\"\nrun = \"x\"\ninputs = [\"ok\", \"[bad\"]\n", Problem{"services.api.setup[0].inputs[1]", "invalid glob: [bad"}},
+		{"step empty input", svc + "[[services.api.setup]]\nname = \"install\"\nrun = \"x\"\ninputs = [\"\"]\n", Problem{"services.api.setup[0].inputs[0]", "must not be empty"}},
+		{"secret with both sources", "[secrets]\nk = { generate = \"hex32\", command = \"x\" }\n", Problem{"secrets.k", "set generate or command, not both"}},
+		{"secret empty command", "[secrets]\nk = { command = \"\" }\n", Problem{"secrets.k.command", "must not be empty"}},
 		{"bad secret generator", "[secrets]\nk = { generate = \"uuid\" }\n", Problem{"secrets.k.generate", `must be "hex32"`}},
 	}
 	for _, tt := range tests {
@@ -162,4 +173,32 @@ unknown_key = 1
 		{"services.api.needs", `unknown component "ghost"`},
 		{"services.api.path", "directory not found: " + filepath.Join(dir, "missing")},
 	}, problemsOf(t, err))
+}
+
+func TestValidateAcceptsSetupStepsAndSecretShapes(t *testing.T) {
+	dir := t.TempDir()
+	path := writeStack(t, dir, `
+[stack]
+name = "x"
+
+[secrets]
+gen = { generate = "hex32" }
+cmd = { command = "gh auth token" }
+manual = {}
+
+[services.api]
+path = "."
+run = "serve {{port}}"
+port = 8000
+env.TOKEN = "{{secrets.cmd}}"
+
+[[services.api.setup]]
+name = "install"
+run = "npm ci --token {{secrets.manual}} --port {{port}}"
+inputs = ["package-lock.json", "**/migrations/*.py", ".venv/lib/**/*.py"]
+`)
+
+	_, err := Load(path)
+
+	require.NoError(t, err)
 }

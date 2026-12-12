@@ -237,7 +237,7 @@ func TestMuxSlowWriterDoesNotBlockChild(t *testing.T) {
 func TestMuxLogFileKeepsEveryLineUnderBackPressure(t *testing.T) {
 	out := &blockingWriter{release: make(chan struct{})}
 	logDir := t.TempDir()
-	w := NewMux(out, false, logDir).Writer("api")
+	w := NewMux(out, false, logDir).Writer("api", "")
 	var want strings.Builder
 	for i := range 5000 {
 		line := fmt.Sprintf("line-%d\n", i)
@@ -273,8 +273,8 @@ func TestMuxPaddingAndTail(t *testing.T) {
 	out := &syncBuffer{}
 	logDir := t.TempDir()
 	m := NewMux(out, false, logDir)
-	w := m.Writer("api")
-	m.Writer("background-worker")
+	w := m.Writer("api", "")
+	m.Writer("background-worker", "")
 	for i := range 205 {
 		_, err := fmt.Fprintf(w, "l%d\n", i)
 		require.NoError(t, err)
@@ -416,8 +416,25 @@ func TestCustomSinkReceivesLines(t *testing.T) {
 func TestPlainSinkMatchesLegacyOutput(t *testing.T) {
 	out := &syncBuffer{}
 	m := NewMuxWithSink(PlainSink(out, false), "")
-	m.Writer("background-worker")
+	m.Writer("background-worker", "")
 	m.Note("api", "hello")
 
 	assert.Equal(t, "api               | hello\n", out.String())
+}
+
+func TestStartPrefixesLines(t *testing.T) {
+	sink := &recordingSink{}
+	logDir := t.TempDir()
+	m := NewMuxWithSink(sink, logDir)
+	p, err := Start(Spec{Name: "api", Dir: t.TempDir(), Command: fakeCmd("-print a,b"), Prefix: "setup:install | "}, m)
+	require.NoError(t, err)
+
+	assert.Equal(t, 0, waitExit(t, p, 5*time.Second).Code)
+	require.Eventually(t, func() bool { return len(sink.recorded()) == 2 }, 2*time.Second, 10*time.Millisecond)
+
+	assert.Equal(t, []recordedLine{{"api", "setup:install | a"}, {"api", "setup:install | b"}}, sink.recorded())
+	assert.Equal(t, []string{"setup:install | a", "setup:install | b"}, m.Tail("api", 5))
+	data, err := os.ReadFile(filepath.Join(logDir, "api.log"))
+	require.NoError(t, err)
+	assert.Equal(t, "setup:install | a\nsetup:install | b\n", string(data))
 }

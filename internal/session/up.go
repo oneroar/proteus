@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/oneroar/proteus/internal/gen"
 	"github.com/oneroar/proteus/internal/plan"
 	"github.com/oneroar/proteus/internal/runner"
+	"github.com/oneroar/proteus/internal/secrets"
 	"github.com/oneroar/proteus/internal/stack"
 	"github.com/oneroar/proteus/internal/state"
 )
@@ -73,6 +75,9 @@ type UpOptions struct {
 	// KeepAlive keeps Up running when every service has exited, until ctx is
 	// cancelled, so services can be started again.
 	KeepAlive bool
+	// ForceSetup runs the setup steps of the services startup brings up even
+	// when their fingerprints are unchanged.
+	ForceSetup bool
 }
 
 // Up runs the stack until ctx is cancelled, which is a clean stop, or until
@@ -139,7 +144,7 @@ func (s *session) run(ctx context.Context) (err error) {
 	if err := s.writeRunning(); err != nil {
 		return err
 	}
-	if err := s.resolve(); err != nil {
+	if err := s.resolve(ctx); err != nil {
 		return err
 	}
 	startup, err := s.enqueue(ctx, func(ctx context.Context) error {
@@ -180,14 +185,43 @@ func lock(dir state.Dir, name string) (func(), error) {
 	return release, err
 }
 
-// resolve loads the secrets and renders every template of the plan.
-func (s *session) resolve() error {
-	secrets, err := s.dir.Secrets(s.cur.plan.Stack.Secrets)
+// resolve moves secrets an older proteus generated into .proteus.env, loads
+// the plan's secrets and renders every template of the plan.
+func (s *session) resolve(ctx context.Context) error {
+	st := s.cur.plan.Stack
+	conflicts, err := secrets.MigrateLegacy(s.dir.LegacySecretsFile(), secrets.ForStack(st, s.deps.Environ).File)
 	if err != nil {
 		return err
 	}
-	s.inputs = plan.Inputs{Secrets: secrets, Environ: envMap(s.deps.Environ)}
+	for _, name := range conflicts {
+		fmt.Fprintf(s.out, "! %s already has %s; ignored the value in .proteus/%s/secrets.json\n", secrets.FileName, name, st.Name)
+	}
+	s.inputs = plan.Inputs{Secrets: map[string]string{}, Environ: envMap(s.deps.Environ)}
+	if err := s.refreshSecrets(ctx, s.cur.plan); err != nil {
+		return err
+	}
+	if secrets.Unignored(secrets.ForStack(st, s.deps.Environ).File) {
+		fmt.Fprintf(s.out, "! %s %s\n", secrets.FileName, secrets.UnignoredWarning)
+	}
 	return s.replacePlan(s.cur.plan)
+}
+
+// refreshSecrets reads the secrets p references again, fetching any that
+// are missing, so an edit to .proteus.env reaches the next service started.
+// It replaces s.inputs rather than changing it; only the worker, or resolve
+// before it starts, calls it.
+func (s *session) refreshSecrets(ctx context.Context, p plan.Plan) error {
+	res, err := secrets.ForStack(p.Stack, s.deps.Environ).Resolve(ctx, p.Stack.Secrets, plan.SecretRefs(p))
+	if err != nil {
+		return err
+	}
+	if err := res.Err(); err != nil {
+		return err
+	}
+	values := maps.Clone(s.inputs.Secrets)
+	maps.Copy(values, res.Values)
+	s.inputs = plan.Inputs{Secrets: values, Environ: s.inputs.Environ}
+	return nil
 }
 
 // startup checks the plan's ports, then brings up its containers and its

@@ -27,4 +27,4 @@
 │                                  ││                                                                                  │
 └──────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────┘
  backend references web; restart it to pick up web's URL                                                                
- ↑/↓ select · enter logs · a all logs · s start · x stop · r restart · pgup/pgdn scroll · G follow · q quit             
+ ↑/↓ select · enter logs · a all logs · s start · x stop · r/R restart/+setup · pgup/pgdn scroll · G follow · q quit    
